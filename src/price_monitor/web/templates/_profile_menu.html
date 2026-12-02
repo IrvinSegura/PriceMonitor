@@ -1,0 +1,56 @@
+{# The menu at the top right: who is signed in, their profile, the light/dark switch, the
+   language and signing out. A <details>, so it opens without JavaScript; app.js closes it on
+   a click outside or Escape. #}
+{% from "_icons.html" import icon %}
+{% set dark = theme == "dark" %}
+{# `place`: "top" (the top bar), "side" (the sidebar foot, with the name, opening upward) or
+   none (the centered pages). It also keeps the ids unique when two menus are on a page. #}
+{% set where = place or "top" %}
+<details class="profile-menu {{ where }}" data-menu>
+  <summary class="profile-button" aria-label="{{ _('Account menu') }}" title="{{ _('Account menu') }}">
+    {% if account %}<span class="avatar" aria-hidden="true">{{ initials(account.name or account.email or "?") }}</span>
+    {% else %}<span class="avatar plain" aria-hidden="true">{{ icon("user") }}</span>{% endif %}
+    {% if where == "side" %}
+    <span class="account-text">
+      <strong>{{ account.name if account else _("Settings") }}</strong>
+      <small>{% if account and account.email %}{{ account.email }}{% elif account and account.is_admin %}{{ _("Administrator") }}{% elif account %}{{ _("Member") }}{% else %}{{ _("Theme and language") }}{% endif %}</small>
+    </span>
+    {{ icon("sort", "chev") }}
+    {% endif %}
+  </summary>
+  <div class="menu-panel">
+    {% if account %}
+    <div class="menu-head">
+      <span class="avatar" aria-hidden="true">{{ initials(account.name or account.email or "?") }}</span>
+      <span class="account-text">
+        <strong>{{ account.name }}</strong>
+        <small>{% if account.email %}{{ account.email }}{% elif account.is_admin %}{{ _("Administrator") }}{% else %}{{ _("Member") }}{% endif %}</small>
+      </span>
+    </div>
+    {% if stage == "ready" %}
+    <a class="menu-item" href="/profile" {% if request.url.path == "/profile" %}aria-current="page"{% endif %}>{{ icon("user") }}<span>{{ _("Edit profile") }}</span></a>
+    {% endif %}
+    {% endif %}
+    <div class="menu-row">
+      <span class="menu-label">{{ icon("moon") }}<span id="theme-label-{{ where }}">{{ _("Dark mode") }}</span></span>
+      {# Without a saved choice the page follows the device; app.js shows which one that is. #}
+      <a class="switch" role="switch" aria-labelledby="theme-label-{{ where }}" aria-checked="{{ 'true' if dark else 'false' }}"
+         href="/theme/{{ 'light' if dark else 'dark' }}?next={{ here|urlencode }}" {% if not theme %}data-theme-auto{% endif %}
+         data-next="{{ here|urlencode }}"><span class="knob"></span></a>
+    </div>
+    <div class="menu-row">
+      <span class="menu-label">{{ icon("languages") }}<span id="language-label-{{ where }}">{{ _("Language") }}</span></span>
+      <span class="segmented" role="group" aria-labelledby="language-label-{{ where }}">
+        {% for code, label in languages.items() %}
+        <a href="/language/{{ code }}?next={{ here|urlencode }}" hreflang="{{ code }}" lang="{{ code }}" title="{{ label }}" {% if code == current_language() %}aria-current="true"{% endif %}>{{ code|upper }}</a>
+        {% endfor %}
+      </span>
+    </div>
+    {% if account and settings.telegram_enabled %}
+    <form method="post" action="/logout" class="menu-foot">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="menu-item danger">{{ icon("logout") }}<span>{{ _("Sign out") }}</span></button>
+    </form>
+    {% endif %}
+  </div>
+</details>
