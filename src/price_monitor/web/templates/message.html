@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ title }} · Price Monitor{% endblock %}
+{% block content %}
+<section class="auth">
+  <div class="auth-card center">
+    <div class="auth-mark error">{{ icon("error") }}</div>
+    <h1>{{ title }}</h1>
+    <p class="lead" role="alert">{{ message }}</p>
+    <a class="button primary" href="/">{{ icon("back") }}{{ _("Back to the dashboard") }}</a>
+  </div>
+</section>
+{% endblock %}

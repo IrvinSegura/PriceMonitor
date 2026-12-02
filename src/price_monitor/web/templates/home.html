@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon, provider_icon %}
+{% block crumbs %}<li><span aria-current="page">{{ _("Overview") }}</span></li>{% endblock %}
+{% block content %}
+{% if settings.telegram_enabled and not account.chat_id %}
+<div class="notices">
+  <div class="notice info" role="status">{{ icon("bell") }}<div>{{ _("Connect Telegram to get your price alerts.") }} <a href="/telegram">{{ _("Connect Telegram") }}</a></div></div>
+</div>
+{% endif %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Your products") }}</h1>
+    <p class="muted">{% if reports %}{{ _("Prices compared with each product's usual price, so only real discounts and drops are flagged.") }}{% else %}{{ _("Track prices and get told about real discounts.") }}{% endif %}</p>
+  </div>
+  {# Without products, the empty list below has its own button. #}
+  {% if editable and reports %}
+  <a class="button primary" href="/add">{{ icon("plus") }}<span>{{ _("Add product") }}</span></a>
+  {% endif %}
+</div>
+
+{% if reports %}
+{% set active_count = reports|selectattr("is_active")|list|length %}
+{% set with_target = reports|rejectattr("target_price", "none")|list|length %}
+{# Each card shows its products in the list below: the same filter as its chip there. #}
+<section class="kpis" aria-label="{{ _('Summary') }}">
+  <a class="kpi kpi-link" href="?show=all#products-title" data-show="all">
+    <div class="kpi-head"><span>{{ _("Tracked products") }}</span>{{ icon("package") }}</div>
+    <strong>{{ stats.tracked }}</strong>
+    <small>{{ _("{active} active · {paused} paused", active=active_count, paused=stats.tracked - active_count) }}</small>
+  </a>
+  <a class="kpi kpi-link {{ 'good' if stats.real_discounts }}" href="?show=discount#products-title" data-show="discount">
+    <div class="kpi-head"><span>{{ _("Real discounts") }}</span>{{ icon("tag") }}</div>
+    <strong>{{ stats.real_discounts }}</strong>
+    <small>{{ _("Below their usual price") }}</small>
+  </a>
+  <a class="kpi kpi-link {{ 'good' if stats.at_target }}" href="?show=target#products-title" data-show="target">
+    <div class="kpi-head"><span>{{ _("At your target") }}</span>{{ icon("target") }}</div>
+    <strong>{{ stats.at_target }}</strong>
+    <small>{{ _("Of {count} with a target set", count=with_target) }}</small>
+  </a>
+  <a class="kpi kpi-link {{ 'bad' if stats.failing }}" href="?show=failing#products-title" data-show="failing">
+    <div class="kpi-head"><span>{{ _("Failing checks") }}</span>{{ icon("activity") }}</div>
+    <strong>{{ stats.failing }}</strong>
+    <small>{{ _("Need attention") if stats.failing else _("All checks healthy") }}</small>
+  </a>
+</section>
+
+<section class="card table-card" aria-labelledby="products-title">
+  <div class="card-header">
+    <div>
+      <h2 id="products-title">{{ _("All products") }}</h2>
+      <p class="muted" data-count-for="products" data-one="{{ _('{count} product') }}" data-many="{{ _('{count} products') }}" data-of="{{ _('{shown} of {total}') }}">{{ ngettext("{count} product", "{count} products", reports|length) }}</p>
+    </div>
+    <div class="toolbar">
+      <div class="chips js-only" role="group" aria-label="{{ _('Show') }}" data-chips="products">
+        <button type="button" class="chip" data-chip="all" aria-pressed="true">{{ _("All") }}</button>
+        <button type="button" class="chip" data-chip="discount" aria-pressed="false">{{ _("Real discounts") }}</button>
+        <button type="button" class="chip" data-chip="target" aria-pressed="false">{{ _("At target") }}</button>
+        <button type="button" class="chip" data-chip="attention" aria-pressed="false">{{ _("Needs attention") }}</button>
+        <button type="button" class="chip" data-chip="failing" aria-pressed="false">{{ _("Failing") }}</button>
+      </div>
+      <label class="search">
+        <span class="sr-only">{{ _("Filter products") }}</span>
+        {{ icon("search") }}
+        <input type="search" placeholder="{{ _('Search products…') }}" data-filter="products" autocomplete="off">
+      </label>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="products data" id="products">
+      <thead><tr>
+        <th scope="col" aria-sort="none"><button type="button" class="sort" data-sort="text">{{ _("Product") }}{{ icon("sort") }}</button></th>
+        <th scope="col">{{ _("Verdict") }}</th>
+        <th scope="col" class="num" aria-sort="none"><button type="button" class="sort" data-sort="num">{{ _("Current") }}{{ icon("sort") }}</button></th>
+        <th scope="col" class="num" aria-sort="none"><button type="button" class="sort" data-sort="num">{{ _("vs usual") }}{{ icon("sort") }}</button></th>
+        <th scope="col" class="num hide-md" aria-sort="none"><button type="button" class="sort" data-sort="num">{{ _("Usual") }}{{ icon("sort") }}</button></th>
+        <th scope="col" class="hide-md">{{ _("Last 30 days") }}</th>
+        <th scope="col">{{ _("Status") }}</th>
+      </tr></thead>
+      <tbody>
+      {% for report in reports %}
+        {% set kind = change_kind(report.assessment) %}
+        {% set badge = verdict_badge(report.assessment) %}
+        {% set at_target = report.target_price is not none and report.current_price is not none and report.current_price <= report.target_price %}
+        <tr data-name="{{ report.name|lower }}"
+            data-discount="{{ 'yes' if badge == 'success' else 'no' }}"
+            data-target="{{ 'yes' if at_target else 'no' }}"
+            data-attention="{{ 'yes' if (report.is_active and report.last_error) or badge in ('warning', 'error') else 'no' }}"
+            data-failing="{{ 'yes' if report.is_active and report.last_error else 'no' }}">
+          <td class="product-cell" data-value="{{ report.name|lower }}">
+            <a class="row-link" href="/products/{{ report.product_id }}">{{ report.name }}</a>
+            <small class="muted">{{ host(report.url) }}{% if report.target_price is not none %} · {{ _("target {price}", price=money(report.target_price, report.currency)) }}{% endif %}</small>
+          </td>
+          <td class="cell-verdict"><span class="badge {{ badge }}">{{ _(verdicts[report.assessment.verdict].label) if report.assessment else _("No price yet") }}</span></td>
+          <td class="num price" data-value="{{ report.current_price if report.current_price is not none else '' }}">{{ money(report.current_price, report.currency) }}</td>
+          <td class="num cell-delta" data-value="{{ -report.assessment.percent_below_reference if report.assessment and report.assessment.percent_below_reference is not none else '' }}"><span class="delta {{ kind }}">{% if kind == "down" %}{{ icon("arrow-down") }}{% elif kind == "up" %}{{ icon("arrow-up") }}{% endif %}{{ versus_usual(report.assessment) }}</span></td>
+          <td class="num muted hide-md" data-value="{{ report.assessment.reference_price if report.assessment and report.assessment.reference_price is not none else '' }}">{{ money(report.assessment.reference_price if report.assessment else None, report.currency) }}</td>
+          <td class="hide-md spark-cell" aria-hidden="true">{{ sparkline(report.points) }}</td>
+          <td class="cell-status"><span class="status {{ status_badge(report) }}">{{ status(report) }}</span></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="empty-filter" hidden>{{ icon("search") }}<p>{{ _("No products match these filters.") }}</p></div>
+  </div>
+</section>
+{% else %}
+<section class="card empty">
+  <div class="empty-art" aria-hidden="true">{{ icon("trending-down") }}</div>
+  <h2>{{ _("No products yet") }}</h2>
+  <p class="muted">
+    {% if editable %}{{ _("Add your first product to start tracking its price") }}{% if settings.telegram_enabled %}, {{ _("or send {command} to the bot", command="<code>/add URL</code>"|safe) }}{% endif %}.
+    {% else %}{{ _("Add one with the bot or the CLI.") }}{% endif %}
+  </p>
+  {% if editable %}<p><a class="button primary" href="/add">{{ icon("plus") }}<span>{{ _("Add product") }}</span></a></p>{% endif %}
+</section>
+{% endif %}
+
+{% if providers and not account.provider %}
+<section class="card callout">
+  <span class="summary-icon">{{ icon("key") }}</span>
+  <div class="callout-text">
+    <h2>{{ _("Sign in faster next time") }}</h2>
+    <p class="muted">{{ _("Add a sign-in to this account, so you don't need a /login link from the bot.") }}</p>
+  </div>
+  <div class="button-row">
+  {% for provider in providers %}
+    <a class="button" href="/login/{{ provider }}?link=true">{{ provider_icon(provider) }}{{ _("Add {provider} sign-in", provider=provider_labels.get(provider, provider)) }}</a>
+  {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

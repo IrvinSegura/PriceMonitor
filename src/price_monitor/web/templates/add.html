@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_bookmark.html" import bookmark_installer with context %}
+{% block title %}{{ _("Add product") }} · Price Monitor{% endblock %}
+{% block crumbs %}
+  <li><a href="/">{{ _("Overview") }}</a></li>
+  <li><span aria-current="page">{{ _("Add product") }}</span></li>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Add product") }}</h1>
+    <p class="muted">{{ _("Paste the address of a product page from any store") }}</p>
+  </div>
+</div>
+
+{# Shown instead of the form when this page only carried the bookmark's link to another tab. #}
+<div class="handoff card" data-handoff hidden>
+  <div class="card-body">
+    {{ icon("success") }}
+    <h2>{{ _("Link sent") }}</h2>
+    <p class="muted">{{ _("The product's link is now in the form of your other Price Monitor tab. You can close this tab.") }}</p>
+  </div>
+</div>
+
+<div class="add-grid">
+  <section class="card" id="add">
+    <div class="card-body">
+      {% if error %}<div class="notice error" role="alert">{{ icon("error") }}<div>{{ error }}</div></div>{% endif %}
+      <form method="post" action="/products" class="stack" data-busy="{{ _('Reading the page…') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="stack tight">
+          <label class="field">
+            <span>{{ _("Product page URL") }}</span>
+            <input name="url" id="product-url" type="url" required placeholder="https://store.example/product/123" value="{{ form.url or '' }}" autocomplete="off" autofocus>
+          </label>
+          {# Opens the store window below; it needs JavaScript, so it shows only with it. #}
+          <div class="url-tools" data-store-tools hidden>
+            <span class="summary-icon" aria-hidden="true">{{ icon("store") }}</span>
+            <div class="url-tools-text">
+              <strong>{{ _("Don't have the link yet?") }}</strong>
+              <p>{{ _("Open a store in a new tab and send the product back with your bookmark.") }}</p>
+            </div>
+            <button type="button" class="button accent" data-store-open aria-haspopup="dialog" aria-controls="store-window">{{ icon("search") }}<span>{{ _("Browse a store") }}</span></button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <label class="field">
+            <span>{{ _("Name") }} <em>{{ _("optional") }}</em></span>
+            <input name="name" placeholder="{{ _('Defaults to the page title') }}" value="{{ form.name or '' }}">
+          </label>
+          <label class="field">
+            <span>{{ _("Target price") }} <em>{{ _("optional") }}</em></span>
+            <input name="target" inputmode="decimal" placeholder="{{ _('e.g. 1299.90') }}" value="{{ form.target or '' }}">
+            <small class="hint">{{ _("You'll get an alert when the price reaches it.") }}</small>
+          </label>
+        </div>
+        <details class="advanced" {% if form.selector or form.force_browser or form.skip_check %}open{% endif %}>
+          <summary>{{ icon("sliders") }} {{ _("Advanced options") }}</summary>
+          <div class="stack">
+            <label class="field">
+              <span>{{ _("CSS selector of the price") }} <em>{{ _("optional") }}</em></span>
+              <input name="selector" placeholder="{{ _('Only for stores without structured data') }}" value="{{ form.selector or '' }}" spellcheck="false">
+            </label>
+            {% if account.is_admin %}
+            <label class="check"><input type="checkbox" name="force_browser" value="true" {% if form.force_browser %}checked{% endif %}><span>{{ _("Always read it with a headless browser") }}</span></label>
+            {% endif %}
+            <label class="check"><input type="checkbox" name="skip_check" value="true" {% if form.skip_check %}checked{% endif %}><span>{{ _("Save without reading the page first") }}</span></label>
+          </div>
+        </details>
+        <div class="actions">
+          <button class="button primary">{{ icon("plus") }}<span>{{ _("Add product") }}</span></button>
+          <p class="hint">{{ _("The page is read first, so a wrong URL or selector is caught now. That can take a few seconds.") }}</p>
+        </div>
+      </form>
+    </div>
+    <div class="bookmarklet-box">
+      <div class="callout-text">
+        <h2>{{ _("Add from any store in one click") }}</h2>
+        <p class="muted">{{ _("Put this button in your bookmarks bar. On a product page, click the bookmark: this form opens with the product's link filled in. It works in every store.") }}</p>
+      </div>
+      {{ bookmark_installer(bookmarklet, "bookmark-tip-page") }}
+    </div>
+  </section>
+
+  <section class="card links-panel" aria-labelledby="links-title">
+    <div class="card-header">
+      <div>
+        <h2 id="links-title">{{ _("Your product links") }}</h2>
+        <p class="muted">{{ _("The products you already track: copy a link, or check before adding one twice.") }}</p>
+      </div>
+      {% if links|length > 1 %}
+      <label class="search">
+        <span class="sr-only">{{ _("Filter links") }}</span>
+        {{ icon("search") }}
+        <input type="search" placeholder="{{ _('Search by name or link…') }}" data-filter-list="links" autocomplete="off">
+      </label>
+      {% endif %}
+    </div>
+    {% if links %}
+    <ul class="link-list" id="links">
+      {% for link in links %}
+      <li data-name="{{ (link.name ~ ' ' ~ link.url)|lower }}">
+        <div class="link-head">
+          <span class="pip {{ 'on' if link.active else 'off' }}" aria-hidden="true"></span>
+          <a class="link-name truncate" href="/products/{{ link.id }}" title="{{ _('Details') }}: {{ link.name }}">{{ link.name }}</a>
+          {% if not link.active %}<span class="status neutral">{{ _("Paused") }}</span>{% endif %}
+        </div>
+        <div class="copy-box">
+          <input class="link-url" type="text" value="{{ link.url }}" readonly tabindex="-1" aria-label="{{ _('Link of {name}', name=link.name) }}" spellcheck="false" data-select-all>
+          <button type="button" class="button small" data-copy="{{ link.url }}" data-copied-name="{{ link.name }}" aria-label="{{ _('Copy link of {name}', name=link.name) }}">{{ icon("copy") }}<span class="hide-xs">{{ _("Copy link") }}</span></button>
+          <a class="button small ghost" href="{{ link.url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ _('Open the store page of {name} (new tab)', name=link.name) }}" title="{{ _('Open in a new tab') }}">{{ icon("external") }}</a>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="empty-filter" hidden>{{ icon("search") }}<p>{{ _("No products match this search.") }}</p></div>
+    {% else %}
+    <div class="empty small">{{ icon("link") }}<p class="muted">{{ _("The links of the products you track show up here, ready to copy.") }}</p></div>
+    {% endif %}
+  </section>
+</div>
+
+{# The store window: opens a store in a tab of its own and waits there. The page can't see
+   where the visitor goes in that tab (another site), so the "Add to Price Monitor" bookmark,
+   clicked on the product, sends its link back here; the tab closes and the link lands in the
+   form. Pasting the link stays as a fallback. #}
+<dialog class="store-window" id="store-window" aria-labelledby="store-title"
+  data-t-waiting="{{ _('Waiting for a product from {host}…') }}"
+  data-t-closed="{{ _('The store tab was closed. Open it again to keep looking.') }}"
+  data-t-switch-tabs="{{ _("Your browser doesn't let this page switch tabs: click the {host} tab at the top of the window.") }}"
+  data-t-popup-blocked="{{ _('The browser blocked the new tab: allow pop-ups for this site and try again.') }}"
+  data-t-invalid="{{ _('Enter an address that starts with http:// or https://') }}"
+  data-t-incomplete="{{ _("Type the store's full address, e.g. amazon.com.mx") }}"
+  data-t-paste-failed="{{ _('Could not read the clipboard: paste the link with Ctrl+V.') }}"
+  data-t-picked="{{ _('Product link added to the form.') }}">
+  <div class="store-shell">
+    <header class="store-head">
+      <div class="store-title">
+        <span class="summary-icon" aria-hidden="true">{{ icon("store") }}</span>
+        <div>
+          <h2 id="store-title">{{ _("Browse a store") }}</h2>
+          <p class="muted">{{ _("The store opens in a new tab; the product's link comes back here by itself.") }}</p>
+        </div>
+      </div>
+      <button type="button" class="icon-button" data-store-close aria-label="{{ _('Close the store window') }}" title="{{ _('Close') }}">{{ icon("close") }}</button>
+    </header>
+
+    <form class="store-address" data-store-address novalidate>
+      <label class="search store-url">
+        <span class="sr-only">{{ _("Store address") }}</span>
+        {{ icon("globe") }}
+        <input type="url" name="store" placeholder="{{ _('Store address, e.g. https://www.store.example') }}" autocomplete="url" spellcheck="false" data-store-url>
+      </label>
+      <button class="button primary small">{{ icon("external") }}<span>{{ _("Open store") }}</span></button>
+    </form>
+    {% if stores %}
+    <div class="store-shortcuts" aria-label="{{ _('Stores you already track') }}" role="group">
+      {% for store in stores %}
+      <button type="button" class="chip" data-store-shortcut="{{ store.url }}">{{ store.name }}</button>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="store-view">
+      <ol class="store-steps" data-store-steps>
+        <li data-step="open">
+          <span class="step-number" aria-hidden="true">1</span>
+          <div><strong>{{ _("Open the store") }}</strong><p class="muted">{{ _("Type its address above or pick one you already track. It opens in a new tab.") }}</p></div>
+        </li>
+        <li data-step="find">
+          <span class="step-number" aria-hidden="true">2</span>
+          <div><strong>{{ _("Go to the product") }}</strong><p class="muted">{{ _("Search the store as usual until you are on the product's page.") }}</p></div>
+        </li>
+        <li data-step="send">
+          <span class="step-number" aria-hidden="true">3</span>
+          <div>
+            <strong>{{ _("Click your “Add to Price Monitor” bookmark") }}</strong>
+            <p class="muted">{{ _("The store tab closes and the link appears in the form. Don't have the bookmark yet? Add it first:") }}</p>
+            {{ bookmark_installer(bookmarklet, "bookmark-tip-window", small=True) }}
+          </div>
+        </li>
+      </ol>
+      <div class="store-waiting" data-store-waiting role="status" hidden>
+        <span class="wait-dot" aria-hidden="true"></span>
+        <p data-store-message></p>
+        <button type="button" class="button small" data-store-focus>{{ icon("external") }}<span>{{ _("Go to the store tab") }}</span></button>
+        <p class="store-focus-hint" data-store-focus-hint hidden></p>
+      </div>
+    </div>
+
+    <details class="store-manual">
+      <summary>{{ _("No bookmark? Paste the link instead") }}</summary>
+      <form class="store-pick" data-store-pick novalidate>
+        <label class="field">
+          <span class="sr-only">{{ _("Product link") }}</span>
+          <input type="url" placeholder="{{ _('Drop or paste the product link here') }}" autocomplete="off" spellcheck="false" data-store-pick-url>
+        </label>
+        <div class="store-pick-actions">
+          <button type="button" class="button small" data-store-paste>{{ icon("copy") }}<span>{{ _("Paste") }}</span></button>
+          <button class="button primary small">{{ icon("plus") }}<span>{{ _("Use this product") }}</span></button>
+        </div>
+        <p class="hint" data-store-pick-hint>{{ _("Copy the product's address from the store tab, or drag its link onto this bar.") }}</p>
+      </form>
+    </details>
+  </div>
+</dialog>
+{% endblock %}
