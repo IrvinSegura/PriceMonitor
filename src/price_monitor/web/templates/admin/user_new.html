@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ _("New user") }} · {{ _("Admin") }} · Price Monitor{% endblock %}
+{% block crumbs %}
+  <li class="hide-sm"><a href="/admin/users">{{ _("Users") }}</a></li>
+  <li><span aria-current="page">{{ _("New user") }}</span></li>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("New user") }}</h1>
+    <p class="muted">{{ _("Make an account for someone. They start as a regular user, already approved, and sign in with a one-time link you send them.") }}</p>
+  </div>
+</div>
+
+<section class="card">
+  <div class="card-body">
+    {% if problem %}<div class="notice error" role="alert">{{ icon("error") }}<div>{{ problem }}</div></div>{% endif %}
+    {% if editable %}
+    <form method="post" action="/admin/users/new" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {# Side by side on wide screens, like the add form, so the card can take the full width. #}
+      <div class="grid-2">
+      <label class="field">
+        <span>{{ _("Name") }}</span>
+        <input name="name" required maxlength="100" value="{{ form.name }}" autocomplete="off" autofocus>
+      </label>
+      <label class="field">
+        <span>{{ _("Email") }}<em>{{ _("optional") }}</em></span>
+        <input name="email" type="email" maxlength="320" value="{{ form.email }}" autocomplete="off">
+        <small class="hint">{{ _("For your reference only: it doesn't sign them in or send them anything.") }}</small>
+      </label>
+      </div>
+      <div class="button-row">
+        <button class="button primary">{{ icon("plus") }}<span>{{ _("Create user") }}</span></button>
+        <a class="button ghost" href="/admin/users">{{ _("Cancel") }}</a>
+      </div>
+    </form>
+    {% else %}
+    <p class="muted">{{ _("The dashboard is read-only.") }}</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

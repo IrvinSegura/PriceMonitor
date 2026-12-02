@@ -1,0 +1,130 @@
+{# One user, for admins: their details (editable), a one-time sign-in link to send them, their
+   products with where each price stands, and the PDF and Excel reports. #}
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "admin/_macros.html" import post with context %}
+{% block title %}{{ person.name }} · {{ _("Users") }} · Price Monitor{% endblock %}
+{% block crumbs %}
+  <li class="hide-sm"><a href="/admin/users">{{ _("Users") }}</a></li>
+  <li><span aria-current="page">{{ person.name }}</span></li>
+{% endblock %}
+{% block content %}
+<header class="page-head user-head">
+  <div class="user-title">
+    <span class="avatar large" aria-hidden="true">{{ initials(person.name) }}</span>
+    <div>
+      <h1>{{ person.name }}</h1>
+      <div class="meta-row">
+        {% if person.is_blocked %}<span class="status error">{{ _("Blocked account") }}</span>
+        {% elif person.is_pending %}<span class="status warning">{{ _("Waiting for approval") }}</span>
+        {% else %}<span class="status success">{{ _("Active account") }}</span>{% endif %}
+        {% if is_main_admin %}<span class="tag">{{ _("Main admin") }}</span>
+        {% elif person.is_admin %}<span class="tag">{{ _("Administrator") }}</span>
+        {% else %}<span class="tag">{{ _("Regular user") }}</span>{% endif %}
+        {% if person.id == account.id %}<span class="tag">{{ _("You") }}</span>{% endif %}
+        <span class="muted small">#{{ person.id }}</span>
+      </div>
+    </div>
+  </div>
+  <div class="button-row">
+    <a class="button" href="/admin/users/{{ person.id }}/report.xlsx" download>{{ icon("download") }}<span>Excel</span></a>
+    <a class="button primary" href="/admin/users/{{ person.id }}/report.pdf" download>{{ icon("download") }}<span>PDF</span></a>
+  </div>
+</header>
+
+{% if created %}
+<div class="notice success" role="status">{{ icon("success") }}<div><strong>{{ _("User created.") }}</strong> {{ _("Send them the sign-in link below.") }}</div></div>
+{% endif %}
+{% if problem %}<div class="notice error" role="alert">{{ icon("error") }}<div>{{ problem }}</div></div>{% endif %}
+{% if welcome_link %}
+<div class="notice success" role="status">{{ icon("link") }}<div>
+  <strong>{{ _("Sign-in link for {name}", name=person.name) }}</strong>
+  {{ _("It is shown only now, works once and expires in {days} days. Once in, they can connect Telegram to get their alerts.", days=welcome_days) }}
+  <div class="copy-box invite-box">
+    <input class="link-url" type="text" value="{{ welcome_link }}" readonly spellcheck="false" data-select-all aria-label="{{ _('Sign-in link') }}">
+    <button type="button" class="button small" data-copy="{{ welcome_link }}">{{ icon("copy") }}<span>{{ _("Copy link") }}</span></button>
+  </div>
+</div></div>
+{% endif %}
+
+<div class="profile-grid">
+  <section class="card">
+    <div class="card-header"><h2>{{ _("Details") }}</h2></div>
+    <div class="card-body">
+      {% if editable and can_edit %}
+      <form method="post" action="/admin/users/{{ person.id }}" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="field">
+          <span>{{ _("Name") }}</span>
+          <input name="name" required maxlength="100" value="{{ person.name }}" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>{{ _("Email") }}{% if not person.provider %}<em>{{ _("optional") }}</em>{% endif %}</span>
+          <input name="email" type="email" maxlength="320" value="{{ person.email or '' }}" autocomplete="off" {% if person.provider %}disabled{% endif %}>
+          {% if person.provider %}<small class="hint">{{ _("Comes from their {provider} sign-in.", provider=provider_labels.get(person.provider, person.provider)) }}</small>{% endif %}
+        </label>
+        <div><button class="button primary">{{ _("Save") }}</button></div>
+      </form>
+      {% else %}
+      <dl class="facts">
+        <div><dt>{{ _("Name") }}</dt><dd>{{ person.name }}</dd></div>
+        <div><dt>{{ _("Email") }}</dt><dd>{{ person.email or "-" }}</dd></div>
+      </dl>
+      {% if not can_edit %}<p class="hint">{{ _("Only the main admin can edit other admins.") }}</p>{% endif %}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header"><h2>{{ _("Account") }}</h2></div>
+    <div class="card-body">
+      <dl class="facts">
+        <div><dt>{{ _("Sign-in") }}</dt><dd>{{ provider_labels.get(person.provider, person.provider) if person.provider else _("Telegram link") }}</dd></div>
+        <div><dt>Telegram</dt><dd>{% if person.telegram %}<span class="status success">{{ _("Connected") }}</span>{% else %}<span class="status neutral">{{ _("Not connected") }}</span>{% endif %}</dd></div>
+        <div><dt>{{ _("Member since") }}</dt><dd>{{ person.created_at.strftime("%Y-%m-%d") }}</dd></div>
+        <div><dt>{{ _("Products") }}</dt><dd>{{ report.products|length }}</dd></div>
+      </dl>
+      {% if editable and not person.is_blocked and (not person.is_admin or person.id == account.id) %}
+      <div class="link-action">
+        {{ post("/admin/users/" ~ person.id ~ "/link", _("Create sign-in link"), "small", aria=_("Create a sign-in link for {name}", name=person.name)) }}
+        <p class="hint">{{ _("A one-time link to sign in as {name}, for someone who can't sign in otherwise. Send it only to them.", name=person.name) }}</p>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+<section class="card table-card">
+  <div class="card-header">
+    <div><h2>{{ _("Products") }}</h2><p class="muted">{{ _("Where each price stands. The reports add the full price history and the alerts.") }}</p></div>
+  </div>
+  {% if report.products %}
+  <div class="table-wrap">
+    <table class="data admin-table">
+      <thead><tr>
+        <th scope="col">{{ _("Product") }}</th>
+        <th scope="col" class="num">{{ _("Current price") }}</th>
+        <th scope="col" class="num hide-md">{{ _("Usual price") }}</th>
+        <th scope="col" class="num hide-md">{{ _("Lowest") }}</th>
+        <th scope="col" class="num">{{ _("Target") }}</th>
+        <th scope="col">{{ _("Verdict") }}</th>
+        <th scope="col">{{ _("Status") }}</th>
+      </tr></thead>
+      <tbody>
+      {% for line in report.products %}
+        <tr>
+          <td class="lead-cell"><strong>{{ line.name }}</strong><small class="muted block">{{ line.store }}</small></td>
+          <td class="num" data-label="{{ _('Current price') }}">{{ money(line.current_price, line.currency) }}</td>
+          <td class="num hide-md" data-label="{{ _('Usual price') }}">{{ money(line.usual_price, line.currency) }}</td>
+          <td class="num hide-md" data-label="{{ _('Lowest') }}">{{ money(line.lowest_price, line.currency) }}</td>
+          <td class="num" data-label="{{ _('Target') }}">{{ money(line.target_price, line.currency) }}</td>
+          <td data-label="{{ _('Verdict') }}">{% if line.verdict %}<span class="badge {{ badges[line.verdict] }}">{{ _(verdicts[line.verdict].label) }}</span>{% else %}-{% endif %}</td>
+          <td data-label="{{ _('Status') }}">{% if not line.is_active %}<span class="status neutral">{{ _("Paused") }}</span>{% elif line.last_error %}<span class="status error">{{ _("Failing") }}</span>{% else %}<span class="status success">{{ _("Active") }}</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<div class="empty small">{{ icon("package") }}<p class="muted">{{ _("{name} doesn't track any product yet.", name=person.name) }}</p></div>{% endif %}
+</section>
+{% endblock %}
