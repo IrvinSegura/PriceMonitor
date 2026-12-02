@@ -1,0 +1,22 @@
+.venv/
+.idea/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+.env
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.part
+
+# Database dumps (they hold everyone's data)
+backups/
