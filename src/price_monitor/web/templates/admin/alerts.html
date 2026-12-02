@@ -1,0 +1,39 @@
+{% extends "admin/_layout.html" %}
+{% from "_icons.html" import icon %}
+{% from "admin/_macros.html" import search, count, empty_filter, post with context %}
+{% block intro %}{{ _("Price alerts sent by Telegram, newest first.") }}{% endblock %}
+{% block section %}
+<section class="card table-card">
+  <div class="card-header">
+    <div>{{ count(alerts, "{count} alert", "{count} alerts") }}</div>
+    <div class="toolbar">{{ search() }}</div>
+  </div>
+  {% if alerts %}
+  <div class="table-wrap">
+    <table class="data admin-table" id="admin-table">
+      <thead><tr>
+        <th scope="col">{{ _("Product") }}</th>
+        <th scope="col">{{ _("Date (UTC)") }}</th>
+        <th scope="col">{{ _("User") }}</th>
+        <th scope="col">{{ _("Reasons") }}</th>
+        <th scope="col" class="num">{{ _("Price") }}</th>
+        <th scope="col">{{ _("Delivery") }}</th>
+      </tr></thead>
+      <tbody>
+      {% for alert in alerts %}
+        <tr data-name="{{ (alert.user ~ ' ' ~ alert.product ~ ' ' ~ alert.reasons)|lower }}">
+          <td class="lead-cell"><strong>{{ alert.product }}</strong></td>
+          <td class="muted" data-label="{{ _('Date (UTC)') }}">{{ alert.created }}</td>
+          <td data-label="{{ _('User') }}">{{ alert.user }}</td>
+          <td class="wrap" data-label="{{ _('Reasons') }}">{{ alert.reasons }}</td>
+          <td class="num" data-label="{{ _('Price') }}">{{ alert.price }}</td>
+          <td data-label="{{ _('Delivery') }}"><span class="status {{ 'success' if alert.state == 'delivered' else 'error' if alert.state == 'gave up' else 'info' }}">{{ _("Delivered") if alert.state == "delivered" else _("Gave up") if alert.state == "gave up" else _("Pending") }}</span></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {{ empty_filter() }}
+  </div>
+  {% else %}<div class="empty small">{{ icon("send") }}<p class="muted">{{ _("No alerts sent yet.") }}</p></div>{% endif %}
+</section>
+{% endblock %}

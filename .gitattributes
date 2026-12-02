@@ -1,0 +1,8 @@
+# Text files are stored and checked out with LF, on every OS: the Docker image runs these
+# files on Linux, and mixed line endings make noisy diffs.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.db binary

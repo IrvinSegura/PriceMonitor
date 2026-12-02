@@ -1,0 +1,45 @@
+{% extends "admin/_layout.html" %}
+{% from "_icons.html" import icon %}
+{% from "admin/_macros.html" import search, count, empty_filter, post with context %}
+{% block intro %}{{ _("Every product anyone tracks, shared by everyone who tracks the same page.") }}{% endblock %}
+{% block section %}
+<section class="card table-card">
+  <div class="card-header">
+    <div>{{ count(products, "{count} product", "{count} products") }}</div>
+    <div class="toolbar">{{ search() }}</div>
+  </div>
+  {% if products %}
+  <div class="table-wrap">
+    <table class="data admin-table" id="admin-table">
+      <thead><tr>
+        <th scope="col">{{ _("Product") }}</th>
+        <th scope="col" class="num">{{ _("Followers") }}</th>
+        <th scope="col">{{ _("Read from") }}</th>
+        <th scope="col" class="hide-md">{{ _("Last check") }}</th>
+        <th scope="col">{{ _("Status") }}</th>
+        <th scope="col"><span class="sr-only">{{ _("Link") }}</span></th>
+      </tr></thead>
+      <tbody>
+      {% for product in products %}
+        <tr data-name="{{ (product.name ~ ' ' ~ product.url)|lower }}">
+          <td class="lead-cell"><strong>{{ product.name }}</strong><small class="muted block">#{{ product.id }} · {{ product.host }}</small></td>
+          <td class="num" data-label="{{ _('Followers') }}">{{ product.followers }}</td>
+          <td data-label="{{ _('Read from') }}">{{ _("Headless browser") if product.browser else _("Page HTML") }}</td>
+          <td class="muted hide-md">{{ product.checked }}</td>
+          <td data-label="{{ _('Status') }}">
+            {% if product.error %}<span class="status error">{{ _("Failing") }} ({{ product.failures }})</span><small class="muted block error-text" title="{{ product.error }}">{{ product.error }}</small>
+            {% else %}<span class="status success">{{ _("OK") }}</span>{% endif %}
+          </td>
+          <td class="row-actions">
+            <button type="button" class="button small" data-copy="{{ product.url }}" data-copied-name="{{ product.name }}" aria-label="{{ _('Copy link of {name}', name=product.name) }}">{{ icon("copy") }}<span>{{ _("Copy link") }}</span></button>
+            <a class="button small ghost" href="{{ product.url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ _('Open the store page of {name} (new tab)', name=product.name) }}" title="{{ _('Open in a new tab') }}">{{ icon("external") }}</a>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {{ empty_filter() }}
+  </div>
+  {% else %}<div class="empty small">{{ icon("package") }}<p class="muted">{{ _("Nobody tracks a product yet.") }}</p></div>{% endif %}
+</section>
+{% endblock %}

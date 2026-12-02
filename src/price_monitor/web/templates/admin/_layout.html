@@ -1,0 +1,18 @@
+{# The frame of each admin section: title, breadcrumbs and the
+   heading. A section fills `intro` (one sentence under the heading) and `section`. #}
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ _(current.label) }} · {{ _("Admin") }} · Price Monitor{% endblock %}
+{% block crumbs %}
+  <li class="hide-sm"><a href="/admin/users">{{ _("Admin") }}</a></li>
+  <li><span aria-current="page">{{ _(current.label) }}</span></li>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _(current.label) }}</h1>
+    <p class="muted">{% block intro %}{% endblock %}</p>
+  </div>
+</div>
+{% block section %}{% endblock %}
+{% endblock %}

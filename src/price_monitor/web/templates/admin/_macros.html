@@ -1,0 +1,24 @@
+{# Pieces every admin section uses. Import them "with context": they read csrf and total. #}
+{% from "_icons.html" import icon %}
+{% macro search() -%}
+<label class="search">
+  <span class="sr-only">{{ _("Search") }}</span>
+  {{ icon("search") }}
+  <input type="search" placeholder="{{ _('Search…') }}" data-filter="admin-table" autocomplete="off">
+</label>
+{%- endmacro %}
+{% macro count(rows, singular, plural) -%}
+{# The number of rows, which the search keeps up to date; says so when only the newest show. #}
+<h2 class="card-count" data-count-for="admin-table" data-one="{{ _(singular) }}" data-many="{{ _(plural) }}" data-of="{{ _('{shown} of {total}') }}">{{ ngettext(singular, plural, rows|length) }}</h2>
+{% if total is defined and total > rows|length %}<p class="muted">{{ _("The newest {count} of {total}", count=rows|length, total=total) }}</p>{% endif %}
+{%- endmacro %}
+{% macro empty_filter() -%}
+<div class="empty-filter" hidden>{{ icon("search") }}<p>{{ _("Nothing matches this search.") }}</p></div>
+{%- endmacro %}
+{% macro post(action, text, kind="", confirm=None, aria=None, fields={}) -%}
+<form method="post" action="{{ action }}" class="inline" {% if confirm %}data-confirm="{{ confirm }}"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for name, value in fields.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <button class="button small {{ kind }}" {% if aria %}aria-label="{{ aria }}"{% endif %}>{{ text }}</button>
+</form>
+{%- endmacro %}

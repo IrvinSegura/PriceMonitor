@@ -1,0 +1,70 @@
+{% extends "admin/_layout.html" %}
+{% from "_icons.html" import icon %}
+{% from "admin/_macros.html" import search, count, empty_filter, post with context %}
+{% block intro %}{{ _("Everyone with an account: create and edit accounts, approve sign-ups, block or unblock people and download their reports.") }}{% if can_change_roles %} {{ _("As the main admin, you also give and take the admin role.") }}{% endif %}{% endblock %}
+{% block section %}
+<section class="card table-card">
+  <div class="card-header">
+    <div>{{ count(users, "{count} user", "{count} users") }}</div>
+    <div class="toolbar">
+      {{ search() }}
+      {% if editable %}<a class="button primary small" href="/admin/users/new">{{ icon("plus") }}<span>{{ _("New user") }}</span></a>{% endif %}
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="data admin-table" id="admin-table">
+      <thead><tr>
+        <th scope="col">{{ _("User") }}</th>
+        <th scope="col">{{ _("Sign-in") }}</th>
+        <th scope="col">Telegram</th>
+        <th scope="col" class="num">{{ _("Products") }}</th>
+        <th scope="col">{{ _("Status") }}</th>
+        <th scope="col" class="hide-md">{{ _("Created") }}</th>
+        <th scope="col"><span class="sr-only">{{ _("Actions") }}</span></th>
+      </tr></thead>
+      <tbody>
+      {% for user in users %}
+        <tr data-name="{{ (user.name ~ ' ' ~ (user.email or ''))|lower }}">
+          <td class="lead-cell">
+            <a class="row-link" href="/admin/users/{{ user.id }}"><strong>{{ user.name }}</strong></a>
+            {% if user.is_main_admin %}<span class="tag">{{ _("Main admin") }}</span>
+            {% elif user.is_admin %}<span class="tag">{{ _("Administrator") }}</span>{% endif %}
+            {% if user.id == account.id %}<span class="tag">{{ _("You") }}</span>{% endif %}
+            <small class="muted block">#{{ user.id }}{% if user.email %} · {{ user.email }}{% endif %}</small>
+          </td>
+          <td data-label="{{ _('Sign-in') }}">{{ provider_labels.get(user.provider, user.provider) if user.provider else "-" }}</td>
+          <td data-label="Telegram">{% if user.telegram %}<span class="status success">{{ _("Connected") }}</span>{% else %}<span class="status neutral">{{ _("Not connected") }}</span>{% endif %}</td>
+          <td class="num" data-label="{{ _('Products') }}">{{ user.products }}</td>
+          <td data-label="{{ _('Status') }}">
+            {% if user.is_blocked %}<span class="status error">{{ _("Blocked account") }}</span>
+            {% elif user.is_pending %}<span class="status warning">{{ _("Waiting for approval") }}</span>
+            {% else %}<span class="status success">{{ _("Active account") }}</span>{% endif %}
+          </td>
+          <td class="muted hide-md">{{ user.created }}</td>
+          <td class="row-actions">
+            {% if editable %}
+            {% if user.is_pending and not user.is_blocked %}
+              {{ post("/admin/users/" ~ user.id ~ "/approve", _("Approve"), "primary", aria=_("Approve {name}", name=user.name)) }}
+              {{ post("/admin/users/" ~ user.id ~ "/reject", _("Reject"), "ghost danger", confirm=_("Reject {name}? Their account is blocked until you unblock it.", name=user.name), aria=_("Reject {name}", name=user.name)) }}
+            {% elif user.is_blocked %}
+              {{ post("/admin/users/" ~ user.id ~ "/block", _("Unblock"), aria=_("Unblock {name}", name=user.name), fields={"blocked": "false"}) }}
+            {% elif not user.is_admin %}
+              {{ post("/admin/users/" ~ user.id ~ "/block", _("Block"), "danger", confirm=_("Block {name}? They are signed out everywhere until you unblock them.", name=user.name), aria=_("Block {name}", name=user.name), fields={"blocked": "true"}) }}
+            {% endif %}
+            {% if can_change_roles and user.id != account.id and not user.is_pending and not user.is_blocked %}
+              {% if user.is_admin %}
+              {{ post("/admin/users/" ~ user.id ~ "/role", _("Make regular user"), "ghost", confirm=_("Make {name} a regular user? They keep their products.", name=user.name), aria=_("Change the role of {name}", name=user.name), fields={"admin": "false"}) }}
+              {% else %}
+              {{ post("/admin/users/" ~ user.id ~ "/role", _("Make admin"), confirm=_("Make {name} an admin? Admins approve, block and invite people and see every product.", name=user.name), aria=_("Change the role of {name}", name=user.name), fields={"admin": "true"}) }}
+              {% endif %}
+            {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {{ empty_filter() }}
+  </div>
+</section>
+{% endblock %}

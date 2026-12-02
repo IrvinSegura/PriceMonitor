@@ -1,0 +1,60 @@
+{% extends "admin/_layout.html" %}
+{% from "_icons.html" import icon %}
+{% from "admin/_macros.html" import search, count, empty_filter, post with context %}
+{% block intro %}{{ _("Invite links let someone sign up when sign-ups need an invite.") }}{% endblock %}
+{% block section %}
+{% if new_invite %}
+<div class="notice success" role="status">{{ icon("success") }}<div>
+  <strong>{{ _("Invite created.") }}</strong> {{ _("Send this link to the person you invite. It is shown only now, works once and expires in {days} days.", days=days) }}
+  <div class="copy-box invite-box">
+    <input class="link-url" type="text" value="{{ new_invite }}" readonly spellcheck="false" data-select-all aria-label="{{ _('Invite link') }}">
+    <button type="button" class="button small" data-copy="{{ new_invite }}">{{ icon("copy") }}<span>{{ _("Copy link") }}</span></button>
+  </div>
+</div></div>
+{% endif %}
+<section class="card table-card">
+  <div class="card-header">
+    <div>{{ count(invites, "{count} invite", "{count} invites") }}</div>
+    {% if editable %}
+    <form method="post" action="/admin/invites" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="button primary small">{{ icon("plus") }}<span>{{ _("New invite") }}</span></button>
+    </form>
+    {% endif %}
+  </div>
+  {% if invites %}
+  <div class="table-wrap">
+    <table class="data admin-table" id="admin-table">
+      <thead><tr>
+        <th scope="col">{{ _("Invite") }}</th>
+        <th scope="col">{{ _("Created by") }}</th>
+        <th scope="col">{{ _("Created") }}</th>
+        <th scope="col">{{ _("Expires") }}</th>
+        <th scope="col">{{ _("Status") }}</th>
+        <th scope="col"><span class="sr-only">{{ _("Actions") }}</span></th>
+      </tr></thead>
+      <tbody>
+      {% for invite in invites %}
+        <tr>
+          <td class="lead-cell"><strong>#{{ invite.id }}</strong></td>
+          <td data-label="{{ _('Created by') }}">{{ invite.by or "-" }}</td>
+          <td class="muted" data-label="{{ _('Created') }}">{{ invite.created }}</td>
+          <td class="muted" data-label="{{ _('Expires') }}">{{ invite.expires }}</td>
+          <td data-label="{{ _('Status') }}">
+            {% if invite.state == "used" %}<span class="status success">{{ _("Used by {name}", name=invite.used_by or "-") }}</span>
+            {% elif invite.state == "expired" %}<span class="status neutral">{{ _("Expired") }}</span>
+            {% else %}<span class="status info">{{ _("Not used yet") }}</span>{% endif %}
+          </td>
+          <td class="row-actions">
+            {% if editable and invite.state == "open" %}
+              {{ post("/admin/invites/" ~ invite.id ~ "/revoke", _("Revoke"), "danger", confirm=_("Revoke invite #{id}? Its link stops working.", id=invite.id), aria=_("Revoke invite #{id}", id=invite.id)) }}
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<div class="empty small">{{ icon("ticket") }}<p class="muted">{{ _("No invites yet.") }}</p></div>{% endif %}
+</section>
+{% endblock %}

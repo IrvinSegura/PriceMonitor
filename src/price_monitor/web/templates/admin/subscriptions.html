@@ -1,0 +1,41 @@
+{% extends "admin/_layout.html" %}
+{% from "_icons.html" import icon %}
+{% from "admin/_macros.html" import search, count, empty_filter, post with context %}
+{% block intro %}{{ _("Who tracks which product, with their target. Download the full report, with every price change, as PDF or Excel.") }}{% endblock %}
+{% block section %}
+<section class="card table-card">
+  <div class="card-header">
+    <div>{{ count(subscriptions, "{count} subscription", "{count} subscriptions") }}</div>
+    <div class="toolbar">
+      {{ search() }}
+      <a class="button small" href="/admin/subscriptions/report.xlsx" download>{{ icon("download") }}<span>Excel</span></a>
+      <a class="button primary small" href="/admin/subscriptions/report.pdf" download>{{ icon("download") }}<span>PDF</span></a>
+    </div>
+  </div>
+  {% if subscriptions %}
+  <div class="table-wrap">
+    <table class="data admin-table" id="admin-table">
+      <thead><tr>
+        <th scope="col">{{ _("Product") }}</th>
+        <th scope="col">{{ _("User") }}</th>
+        <th scope="col" class="num">{{ _("Target") }}</th>
+        <th scope="col">{{ _("Monitoring") }}</th>
+        <th scope="col" class="hide-md">{{ _("Created") }}</th>
+      </tr></thead>
+      <tbody>
+      {% for s in subscriptions %}
+        <tr data-name="{{ (s.user ~ ' ' ~ s.product)|lower }}">
+          <td class="lead-cell"><strong>{{ s.product }}</strong><small class="muted block">#{{ s.product_id }}</small></td>
+          <td data-label="{{ _('User') }}">{{ s.user }}</td>
+          <td class="num" data-label="{{ _('Target') }}">{{ s.target }}{% if s.notified %} <span class="tag" title="{{ _('The target alert was sent') }}">{{ _("Reached") }}</span>{% endif %}</td>
+          <td data-label="{{ _('Monitoring') }}"><span class="status {{ 'success' if s.active else 'neutral' }}">{{ _("On") if s.active else _("Paused") }}</span></td>
+          <td class="muted hide-md">{{ s.created }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {{ empty_filter() }}
+  </div>
+  {% else %}<div class="empty small">{{ icon("bell") }}<p class="muted">{{ _("No subscriptions yet.") }}</p></div>{% endif %}
+</section>
+{% endblock %}
