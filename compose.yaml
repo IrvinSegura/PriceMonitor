@@ -1,0 +1,185 @@
+# PostgreSQL, the price checker, the dashboard and the browser that renders JavaScript
+# pages: `docker compose up -d --build`.
+# Telegram and alert settings come from .env; the database settings below override it.
+
+name: price-monitor
+
+# Docker keeps every line a container logs unless told otherwise: at most 5 files of 10 MB
+# per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# The app image, locked down: no Linux capabilities, no setuid way back to them, Docker's
+# default seccomp profile, and only /tmp and the home folder writable.
+x-image: &image
+  build: .
+  # The version is pyproject.toml's; tag a build with PM_VERSION=x.y.z to keep older ones.
+  image: price-monitor:${PM_VERSION:-latest}
+  restart: unless-stopped
+  logging: *logging
+  # Reaps the processes the headless browser leaves behind.
+  init: true
+  # Ctrl+C semantics: every service stops cleanly on SIGINT.
+  stop_signal: SIGINT
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: &no-capabilities
+    - ALL
+  read_only: true
+  tmpfs:
+    - /tmp
+    # Owned by the image's `app` user: Docker mounts a tmpfs as root's, mode 700, otherwise.
+    - /home/app:uid=10001,gid=10001
+
+x-app: &app
+  <<: *image
+  env_file:
+    - path: .env
+      required: false
+  environment: &app-environment
+    PM_DATABASE_URL: postgresql+psycopg://price_monitor:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before the first start}@db:5432/price_monitor
+    # `migrate` upgrades the schema once; the others only check it, so they never race.
+    PM_AUTO_MIGRATE: "false"
+    # The `backup` service below dumps the database; the app image has no pg_dump.
+    PM_BACKUP_DIR: ""
+    # Pages are rendered in the `browser` service: Chromium never runs next to the
+    # database password and the Telegram token.
+    PM_BROWSER_SERVICE_URL: http://browser:8502
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    browser:
+      condition: service_started
+  networks:
+    - default
+    - browser
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: price_monitor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before the first start}
+      POSTGRES_DB: price_monitor
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Only reachable from this machine, for the CLI and the PostgreSQL tests.
+    ports:
+      - "127.0.0.1:${PM_POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U price_monitor -d price_monitor"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    <<: *app
+    command: ["db", "upgrade"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - default
+    restart: "no"
+
+  # Headless Chromium for the stores that build their prices with JavaScript, behind a small
+  # API only the monitor and the dashboard reach (the `browser` network). No .env, no
+  # database and no secret: a page that broke out of the browser would find nothing here.
+  browser:
+    <<: *image
+    command: ["browser-service", "--host", "0.0.0.0", "--port", "8502"]
+    # Docker's default seccomp profile, plus the namespaces and chroot Chromium's sandbox
+    # needs; only this service gets them.
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=deploy/chrome-seccomp.json
+    # Only the settings that shape a render, taken from .env when they are set there. The
+    # sandbox is always on here: the seccomp profile above allows it.
+    environment:
+      - PM_BROWSER_SANDBOX=true
+      - PM_USER_AGENT
+      - PM_REQUEST_TIMEOUT_SECONDS
+      - PM_MAX_CONCURRENT_REQUESTS
+      - PM_MIN_SECONDS_BETWEEN_SAME_HOST
+      - PM_RESPECT_ROBOTS_TXT
+      - PM_ALLOW_PRIVATE_ADDRESSES
+      - PM_BROWSER_TIMEOUT_SECONDS
+      - PM_MAX_BROWSER_PAGES
+    networks:
+      - browser
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8502/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  monitor:
+    <<: *app
+    command: ["run"]
+    environment:
+      <<: *app-environment
+      # A round of checks that hangs makes the monitor exit, and `restart` starts a new one.
+      PM_EXIT_WHEN_STUCK: "true"
+    # Unhealthy when its last round of checks is too old: it stopped or hung.
+    healthcheck:
+      test: ["CMD", "python", "-m", "price_monitor", "health"]
+      interval: 5m
+      timeout: 30s
+      start_period: 15m
+      retries: 1
+
+  # A daily pg_dump into ./backups, made with the database's own version of pg_dump; the
+  # newest PM_BACKUP_KEEP (default 14) are kept. Each one is marked in the database, so the
+  # dashboard warns the admins when they stop. Restore one with pg_restore.
+  backup:
+    build: deploy/backup
+    image: price-monitor-backup:17
+    environment:
+      PGHOST: db
+      PGUSER: price_monitor
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before the first start}
+      PGDATABASE: price_monitor
+      PM_BACKUP_KEEP: ${PM_BACKUP_KEEP:-14}
+    volumes:
+      - ./backups:/backups
+    # The image's postgres user (uid 70), not root: on Linux, make ./backups its own first
+    # with `sudo chown 70:70 backups`. Locked down like the app: only /backups is written.
+    user: "70:70"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: *no-capabilities
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      # The backups are marked in the database, so its tables must exist first.
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    logging: *logging
+
+  dashboard:
+    <<: *app
+    # 0.0.0.0 inside the container; the port below is still only published on 127.0.0.1.
+    command: ["dashboard", "--port", "8501", "--host", "0.0.0.0"]
+    # Only published on this machine; put an HTTPS reverse proxy in front to share it.
+    ports:
+      - "127.0.0.1:${PM_DASHBOARD_PORT:-8501}:8501"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  pgdata:
+
+networks:
+  # The monitor and the dashboard with the browser service; it reaches the internet, never
+  # the database.
+  browser:
