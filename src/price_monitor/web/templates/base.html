@@ -1,0 +1,122 @@
+{% from "_icons.html" import icon, logo %}
+{% set shell = stage == "ready" %}
+{% set path = request.url.path %}
+{% set here = request.url.path ~ ("?" ~ request.url.query if request.url.query else "") %}
+<!doctype html>
+<html lang="{{ current_language() }}"{% if theme %} data-theme="{{ theme }}"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
+  <title>{% block title %}Price Monitor{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234f46e5'/%3E%3Cpath d='M7 11.5h5.5v5H18v4.5h7' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='25' cy='21' r='2.6' fill='%2334d399'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}">
+  <script src="/static/app.js?v={{ asset_version }}" defer></script>
+</head>
+<body data-stage="{{ stage }}" class="{{ 'app' if shell else 'plain' }}{{ ' side-hidden' if shell and sidebar_hidden else '' }}" data-t-copied="{{ _('Copied') }}" data-t-copied-link="{{ _('Link copied: {name}') }}" data-t-copy-failed="{{ _('Could not copy: the link is selected, press Ctrl+C.') }}" data-t-dismiss="{{ _('Dismiss') }}">
+  <a class="skip" href="#main">{{ _("Skip to content") }}</a>
+  {# Screen readers announce what app.js writes here, like "Link copied". #}
+  <div id="live" class="sr-only" role="status" aria-live="polite"></div>
+{% if shell %}
+  <div class="shell">
+    <aside class="sidebar" id="sidebar" aria-label="{{ _('Navigation') }}">
+      <div class="sidebar-head">
+        <a class="brand" href="/">{{ logo() }}<span>Price Monitor</span></a>
+        {# Hides the sidebar on large screens, remembered in a cookie; app.js does it in place. #}
+        <a class="icon-button sidebar-hide" href="/sidebar/hide?next={{ here|urlencode }}" data-sidebar="hide" aria-controls="sidebar" title="{{ _('Hide sidebar') }}" aria-label="{{ _('Hide sidebar') }}">{{ icon("sidebar") }}</a>
+      </div>
+      <nav class="side-nav" aria-label="{{ _('Main') }}">
+        <a class="nav-item" href="/" {% if path == "/" %}aria-current="page"{% endif %}>{{ icon("dashboard") }}<span>{{ _("Overview") }}</span></a>
+        {% if editable %}
+        <a class="nav-item" href="/add" {% if path == "/add" %}aria-current="page"{% endif %}>{{ icon("plus") }}<span>{{ _("Add product") }}</span></a>
+        {% endif %}
+        {% if settings.telegram_enabled %}
+        {# A dot while Telegram is not connected: until then no alert reaches them. #}
+        <a class="nav-item" href="/telegram" {% if path == "/telegram" %}aria-current="page"{% endif %}>{{ icon("send") }}<span>{{ _("Telegram alerts") }}</span>{% if account and not account.chat_id %}<span class="count attention" title="{{ _('Not connected') }}"><span aria-hidden="true">!</span><span class="sr-only"> {{ _("Not connected") }}</span></span>{% endif %}</a>
+        {% endif %}
+      </nav>
+      {% if account and account.is_admin and settings.telegram_enabled %}
+      {# Right below "Add product", outside the product list's scroll, so it is always in reach;
+         open while on an admin page or when sign-ups are waiting. #}
+      <nav class="side-admin" aria-label="{{ _('Admin sections') }}">
+        <details class="nav-group" {% if path.startswith("/admin") or pending_users %}open{% endif %}>
+          <summary class="side-label nav-group-label">{{ icon("shield") }}<span>{{ _("Admin") }}</span>{% if pending_users %}<span class="count attention" title="{{ ngettext('{count} sign-up waiting', '{count} sign-ups waiting', pending_users) }}">{{ pending_users }}</span>{% endif %}{{ icon("chevron", "chev") }}</summary>
+          <ul class="nav-sub">
+            {% for section in admin_sections %}
+            <li><a class="nav-item sub" href="/admin/{{ section.slug }}" {% if path == "/admin/" ~ section.slug %}aria-current="page"{% endif %}>{{ icon(section.icon) }}<span>{{ _(section.label) }}</span>{% if section.slug == "users" and pending_users %}<span class="count attention"><span aria-hidden="true">{{ pending_users }}</span><span class="sr-only"> {{ ngettext("{count} sign-up waiting", "{count} sign-ups waiting", pending_users) }}</span></span>{% endif %}</a></li>
+            {% endfor %}
+          </ul>
+        </details>
+      </nav>
+      {% endif %}
+      <div class="side-scroll">
+      {% if nav_products %}
+      <div class="side-section">
+        <div class="side-label"><span>{{ _("My products") }}</span><span class="count">{{ nav_products|length }}</span></div>
+        <ul class="side-list">
+          {% for product_id, product_name, product_active in nav_products %}
+          {% set on_page = path == "/products/" ~ product_id %}
+          <li><a class="nav-item sub" href="/products/{{ product_id }}" title="{{ product_name }}" {% if on_page %}aria-current="page"{% endif %}><span class="pip {{ 'on' if product_active else 'off' }}" aria-hidden="true"></span><span class="truncate">{{ product_name }}</span>{% if not product_active %}<span class="sr-only"> {{ _("(paused)") }}</span>{% endif %}</a></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+      </div>
+      <div class="sidebar-foot">
+        {% if not settings.telegram_enabled %}
+        <div class="local-mode">{{ icon("info") }}<span>{{ _("Local mode · single user") }}</span></div>
+        {% endif %}
+        {% with place = "side" %}{% include "_profile_menu.html" %}{% endwith %}
+      </div>
+    </aside>
+    <div class="scrim" data-nav-close hidden></div>
+    <div class="workspace">
+      <header class="topbar">
+        <button type="button" class="icon-button nav-toggle" data-nav-toggle aria-controls="sidebar" aria-expanded="false" aria-label="{{ _('Open navigation') }}">{{ icon("menu") }}</button>
+        <a class="icon-button sidebar-show" href="/sidebar/show?next={{ here|urlencode }}" data-sidebar="show" aria-controls="sidebar" title="{{ _('Show sidebar') }}" aria-label="{{ _('Show sidebar') }}">{{ icon("sidebar") }}</a>
+        <a class="brand compact" href="/" aria-label="{{ _('Price Monitor home') }}">{{ logo() }}</a>
+        <nav class="breadcrumbs" aria-label="{{ _('Breadcrumb') }}">
+          <ol>{% block crumbs %}<li><span aria-current="page">{{ _("Overview") }}</span></li>{% endblock %}</ol>
+        </nav>
+        <div class="topbar-actions">{% block actions %}{% endblock %}</div>
+        {% with place = "top" %}{% include "_profile_menu.html" %}{% endwith %}
+      </header>
+      <main id="main">
+        {% include "_notices.html" %}
+        {% block content %}{% endblock %}
+      </main>
+      <footer class="foot">
+        <span>Price Monitor</span>
+        <span>{{ _("Prices are checked on a schedule · times in UTC") }}</span>
+      </footer>
+    </div>
+  </div>
+{% else %}
+  {# Pages that stand alone, like sign-in, empty these two blocks to drop the header and footer. #}
+  {% block plain_top %}
+  <header class="top">
+    <div class="top-inner">
+      <a class="brand" href="/" aria-label="{{ _('Price Monitor home') }}">{{ logo() }}<span class="hide-sm">Price Monitor</span></a>
+      <div class="who">
+        {% include "_profile_menu.html" %}
+      </div>
+    </div>
+  </header>
+  {% endblock %}
+  <main id="main" class="plain-main{% block plain_main_class %}{% endblock %}">
+    {% include "_notices.html" %}
+    {{ self.content() }}
+  </main>
+  {% block plain_foot %}
+  <footer class="foot plain-foot">
+    <span>Price Monitor</span>
+    <span>{{ _("Prices are checked on a schedule · times in UTC") }}</span>
+  </footer>
+  {% endblock %}
+{% endif %}
+{# Over everything else on the page, so no sticky header or button covers them. #}
+{% include "_toasts.html" %}
+</body>
+</html>
