@@ -1,0 +1,7 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Price Monitor (all)" type="CompoundRunConfigurationType">
+    <toRun name="Monitor and bot" type="PythonConfigurationType" />
+    <toRun name="Dashboard" type="PythonConfigurationType" />
+    <method v="2" />
+  </configuration>
+</component>
