@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ _("Waiting for approval") }} · Price Monitor{% endblock %}
+{% block content %}
+<section class="auth">
+  <div class="auth-card center">
+    <div class="pulse" aria-hidden="true">{{ icon("clock") }}</div>
+    <h1>{{ _("Almost there") }}</h1>
+    <p class="muted lead">{% if account.chat_id %}{{ _("Your account is waiting for an admin's approval. The bot will tell you in Telegram when it's ready, and this page opens by itself.") }}{% else %}{{ _("Your account is waiting for an admin's approval. This page opens by itself when it's ready.") }}{% endif %}</p>
+    <p class="live muted" aria-live="polite"><span class="spinner" aria-hidden="true"></span>{{ _("Watching for approval…") }}</p>
+    <div class="button-row center">
+      {% if settings.telegram_enabled and not account.chat_id %}<a class="button primary" href="/telegram">{{ icon("send") }}{{ _("Connect Telegram while you wait") }}</a>{% endif %}
+      <a class="button" href="/">{{ icon("refresh") }}{{ _("Check again") }}</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ _("Profile") }} · Price Monitor{% endblock %}
+{% block crumbs %}
+  <li><a href="/">{{ _("Overview") }}</a></li>
+  <li><span aria-current="page">{{ _("Profile") }}</span></li>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Profile") }}</h1>
+    <p class="muted">{{ _("Your name, how you sign in and your role.") }}</p>
+  </div>
+</div>
+
+<div class="profile-grid">
+  <section class="card">
+    <div class="card-body">
+      <form method="post" action="/profile" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="field">
+          <span>{{ _("Name") }}</span>
+          <input name="name" required maxlength="100" value="{{ account.name }}" autocomplete="name" {% if not editable %}disabled{% endif %}>
+          <small class="hint">{{ _("Shown in the dashboard and to the admins.") }}</small>
+        </label>
+        {% if editable %}<div><button class="button primary">{{ _("Save") }}</button></div>{% endif %}
+      </form>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-body">
+      <dl class="facts">
+        <div><dt>{{ _("Email") }}</dt><dd>{{ account.email or "-" }}</dd></div>
+        <div><dt>{{ _("Sign-in") }}</dt><dd>{{ provider_labels.get(account.provider, account.provider) if account.provider else _("Telegram link") }}</dd></div>
+        <div><dt>Telegram</dt><dd>{% if account.chat_id %}<span class="status success">{{ _("Connected") }}</span>{% else %}<span class="status neutral">{{ _("Not connected") }}</span>{% endif %}</dd></div>
+        <div><dt>{{ _("Role") }}</dt><dd>{% if main_admin %}{{ _("Main admin") }}{% elif account.is_admin %}{{ _("Administrator") }}{% else %}{{ _("Regular user") }}{% endif %}</dd></div>
+      </dl>
+    </div>
+  </section>
+</div>
+{% endblock %}

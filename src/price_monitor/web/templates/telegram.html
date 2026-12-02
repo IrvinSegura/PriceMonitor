@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ _("Telegram alerts") }} · Price Monitor{% endblock %}
+{% block crumbs %}
+  <li><a href="/">{{ _("Overview") }}</a></li>
+  <li><span aria-current="page">{{ _("Telegram alerts") }}</span></li>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Telegram alerts") }}</h1>
+    <p class="muted">{{ _("Price Monitor tells you in Telegram when a price drops, reaches your target or a discount is real.") }}</p>
+  </div>
+</div>
+
+{% if bot_down %}
+<div class="notices">
+  <div class="notice warning" role="status">{{ icon("warning") }}<div>{% if account.is_admin %}{{ _("The bot is not answering: it runs with the price monitor, which is stopped. Start it with {command}.", command="<code>price-monitor run</code>"|safe) }}{% else %}{{ _("The bot is not answering right now, so connecting may take a while. Try again later.") }}{% endif %}</div></div>
+</div>
+{% endif %}
+
+{% if account.chat_id %}
+<section class="card telegram-card">
+  <div class="card-body telegram-state">
+    <div class="auth-mark telegram">{{ icon("send") }}</div>
+    <div>
+      <h2><span class="status success">{{ _("Connected") }}</span></h2>
+      <p class="muted">{% if bot %}{{ _("Your alerts arrive in your chat with {bot}.", bot=("<strong>@%s</strong>"|safe) % bot) }}{% else %}{{ _("Your alerts arrive in your chat with the bot.") }}{% endif %}</p>
+      <div class="button-row">
+        {% if bot %}<a class="button" href="https://t.me/{{ bot }}" target="_blank" rel="noopener">{{ icon("external") }}{{ _("Open the chat") }}</a>{% endif %}
+        <form method="post" action="/telegram/test">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="button">{{ icon("bell") }}{{ _("Send a test message") }}</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+{% else %}
+<section class="card telegram-card" data-watch-telegram>
+  <div class="card-body">
+    <h2><span class="status neutral">{{ _("Not connected") }}</span></h2>
+    <p class="muted">{{ _("Until you connect it you can use the dashboard as usual, but no alert reaches you.") }}</p>
+    <ol class="steps">
+      <li>
+        <div>
+          <strong>{{ _("Install Telegram") }}</strong>
+          <p class="muted">{{ _("On your phone or computer, if you don't have it.") }}</p>
+          <a class="button small" href="{{ telegram_apps }}" target="_blank" rel="noopener">{{ icon("download") }}{{ _("Get Telegram") }}</a>
+        </div>
+      </li>
+      {% if link %}
+      <li>
+        <div>
+          <strong>{{ _("Open the Price Monitor bot") }}</strong>
+          <p class="muted">{{ _("With one of these buttons.") }}</p>
+          <div class="button-row">
+            <a class="button primary" href="{{ link }}" target="_blank" rel="noopener">{{ icon("send") }}{{ _("Connect Telegram") }}</a>
+            <a class="button" href="{{ web_link }}" target="_blank" rel="noopener">{{ icon("globe") }}{{ _("Open in Telegram Web") }}</a>
+          </div>
+          <details class="disclosure">
+            <summary>{{ icon("qr") }} {{ _("On a computer? Scan this with your phone's camera instead") }}</summary>
+            <div class="qr">{{ qr }}</div>
+          </details>
+        </div>
+      </li>
+      <li>
+        <div>
+          <strong>{{ _("Press Start") }}</strong>
+          <p class="muted">{{ _("In the chat that opens. If you already had a chat with the bot and nothing happens, send it this message:") }}</p>
+          <div class="copy-box"><pre><code>{{ command }}</code></pre><button type="button" class="button small" data-copy="{{ command }}">{{ icon("copy") }}<span>{{ _("Copy") }}</span></button></div>
+        </div>
+      </li>
+      {% else %}
+      <li>
+        <div>
+          <strong>{{ _("Find the Price Monitor bot") }}</strong>
+          <p class="muted">{{ _("In Telegram, and send it this message:") }}</p>
+          <div class="copy-box"><pre><code>{{ command }}</code></pre><button type="button" class="button small" data-copy="{{ command }}">{{ icon("copy") }}<span>{{ _("Copy") }}</span></button></div>
+        </div>
+      </li>
+      {% endif %}
+    </ol>
+    <p class="live muted" aria-live="polite"><span class="spinner" aria-hidden="true"></span>{{ _("Waiting for Telegram… This page updates by itself when the bot answers.") }}</p>
+    <p class="muted small-print">{{ _("Already use the bot? Do the same from your usual chat: this sign-in joins your existing account, with its products. The code works once, for {minutes} minutes.", minutes=minutes) }}</p>
+    <a class="button" href="/telegram">{{ icon("refresh") }}{{ _("Check again") }}</a>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
