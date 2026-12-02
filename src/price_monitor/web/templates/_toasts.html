@@ -1,0 +1,19 @@
+{% from "_icons.html" import icon %}
+{# What an action did shows as toasts in a corner: they close by themselves (warnings stay
+   longer) and stay open while the pointer or the keyboard is on them. #}
+{% macro toast(kind, message) %}
+<div class="toast {{ kind }}" role="{{ 'alert' if kind == 'warning' else 'status' }}" data-toast>
+  <span class="toast-icon">{{ icon(kind) }}</span>
+  <div class="toast-body">
+    <strong>{{ _("Heads up") if kind == "warning" else _("Done") }}</strong>
+    <p>{{ message }}</p>
+  </div>
+  <span class="toast-timer" aria-hidden="true"></span>
+</div>
+{% endmacro %}
+{% if notice %}
+  <div class="toasts" aria-live="polite">
+    {{ toast('warning' if notice.warning == notice.message else 'success', notice.message) }}
+    {% if notice.warning and notice.warning != notice.message %}{{ toast("warning", notice.warning) }}{% endif %}
+  </div>
+{% endif %}

@@ -1,0 +1,8 @@
+{% from "_icons.html" import icon %}
+{% if system_warnings %}
+  <div class="notices">
+    {% for warning in system_warnings %}
+    <div class="notice error" role="alert">{{ icon("warning") }}<div>{{ warning }}</div></div>
+    {% endfor %}
+  </div>
+{% endif %}

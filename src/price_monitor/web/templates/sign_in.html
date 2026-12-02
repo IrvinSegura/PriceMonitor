@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon, logo, provider_icon %}
+{% block title %}{{ _("Sign in") }} · Price Monitor{% endblock %}
+{% block plain_top %}{% endblock %}
+{% block plain_foot %}{% endblock %}
+{% block plain_main_class %} bare{% endblock %}
+{% block content %}
+{% set sign_in_command = "<code>/login</code>"|safe %}
+<section class="auth split">
+  <div class="auth-aside" aria-hidden="true">
+    <div class="auth-aside-inner">
+      <p class="eyebrow">{{ _("Price intelligence") }}</p>
+      <p class="auth-pitch">{{ _("Know when a discount is real.") }}</p>
+      <ul class="auth-points">
+        <li>{{ icon("chart") }}<span>{{ _("Every price compared with its usual price over {days} days", days=settings.reference_window_days) }}</span></li>
+        <li>{{ icon("warning") }}<span>{{ _("Fake discounts flagged before you buy") }}</span></li>
+        <li>{{ icon("bell") }}<span>{{ _("Telegram alerts at your target or the lowest price") }}</span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="auth-card">
+    <div class="auth-mark">{{ logo() }}</div>
+    <h1>{{ _("Welcome back") }}</h1>
+    <p class="muted lead">{{ _("Sign in to see your tracked prices and real discounts.") }}</p>
+    {% if problem %}<div class="notice warning" role="alert">{{ icon("warning") }}<div>{{ problem }}</div></div>{% endif %}
+    {% if sign_in_token %}
+      <form method="post" action="/login-link" class="providers">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token" value="{{ sign_in_token }}">
+        <button type="submit" class="button primary">{{ _("Continue to the dashboard") }}</button>
+      </form>
+      <p class="muted small-print">{{ _("This sign-in link works once. Only continue if you asked for it.") }}</p>
+    {% elif providers %}
+      <div class="providers">
+      {% for provider in providers %}
+        <a class="button provider {{ provider }}" href="/login/{{ provider }}">{{ provider_icon(provider) }}<span>{{ _("Sign in with {provider}", provider=provider_labels.get(provider, provider)) }}</span></a>
+      {% endfor %}
+      </div>
+      <p class="muted small-print">{{ _("New here? Signing in creates your account; the next step connects Telegram, where your price alerts arrive.") }}{% if settings.registration != "open" %} {{ _("An admin approves new accounts.") }}{% endif %}</p>
+      <div class="divider"><span>{{ _("or") }}</span></div>
+      <div class="tip">{{ icon("send") }}<p>{{ _("Already use the Telegram bot? Send {command} to it and open the link it replies with. The link works once, for a few minutes.", command=sign_in_command) }}</p></div>
+    {% else %}
+      <div class="tip">{{ icon("send") }}<p>{{ _("Send {command} to the Telegram bot and open the link it replies with. The link works once, for a few minutes.", command=sign_in_command) }}</p></div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ report.name }} · Price Monitor{% endblock %}
+{% block crumbs %}
+  <li><a href="/">{{ _("Overview") }}</a></li>
+  <li><span aria-current="page" class="truncate">{{ report.name }}</span></li>
+{% endblock %}
+{% block content %}
+{% set assessment = report.assessment %}
+{% set unit = " (" ~ report.currency ~ ")" if report.currency else "" %}
+{% if nav_products|length > 1 %}
+<form method="get" action="/products" class="jump" data-autosubmit>
+  <label class="sr-only" for="jump">{{ _("Switch product") }}</label>
+  <select id="jump" name="id">
+    {% for other_id, other_name, _active in nav_products %}<option value="{{ other_id }}" {% if other_id == report.product_id %}selected{% endif %}>{{ other_name }}</option>{% endfor %}
+  </select>
+  <input type="hidden" name="period" value="{{ period }}">
+  <button class="button small">{{ _("Go") }}</button>
+</form>
+{% endif %}
+
+<header class="page-head product-head">
+  <div class="product-title">
+    <h1>{{ report.name }}</h1>
+    <div class="meta-row">
+      {% if assessment %}<span class="badge {{ verdict_badge(assessment) }}">{{ _(verdicts[assessment.verdict].label) }}</span>{% endif %}
+      <span class="status {{ status_badge(report) }}">{{ status(report) }}</span>
+      <span class="sep" aria-hidden="true"></span>
+      <a class="store-link" href="{{ report.url }}" target="_blank" rel="noopener noreferrer">{{ icon("store") }}{{ host(report.url) }}<span class="sr-only"> {{ _("(opens the product page)") }}</span>{{ icon("external", "tiny") }}</a>
+      <button type="button" class="button small ghost" data-copy="{{ report.url }}" data-copied-name="{{ report.name }}">{{ icon("copy") }}<span>{{ _("Copy link") }}</span></button>
+    </div>
+  </div>
+  <a class="button primary" href="{{ report.url }}" target="_blank" rel="noopener noreferrer">{{ _("Open product page") }}{{ icon("external") }}</a>
+</header>
+
+{% if report.last_error %}<div class="notice error" role="alert">{{ icon("error") }}<div><strong>{{ _("Last check failed.") }}</strong> {{ report.last_error }}</div></div>{% endif %}
+
+<section class="kpis" aria-label="{{ _('Prices') }}">
+  <div class="kpi hero">
+    <div class="kpi-head"><span>{{ _("Current price") }}{{ unit }}</span>{{ icon("tag") }}</div>
+    <strong>{{ money(report.current_price) }}</strong>
+    {% if assessment and assessment.percent_below_reference %}
+      {% set kind = change_kind(assessment) %}
+      <small class="delta {{ kind }}">{% if kind == "down" %}{{ icon("arrow-down") }}{% else %}{{ icon("arrow-up") }}{% endif %}{{ versus_usual(assessment) }} {{ _("vs usual") }}</small>
+    {% else %}<small>{{ _("Latest check") }}</small>{% endif %}
+  </div>
+  <div class="kpi">
+    <div class="kpi-head"><span title="{{ _('Median daily price over the last {days} days', days=rules.reference_window_days) }}" class="has-tip">{{ _("Usual price") }}{{ unit }}</span>{{ icon("chart") }}</div>
+    <strong>{{ money(assessment.reference_price if assessment else None) }}</strong>
+    <small>{{ _("Median of {days} days", days=rules.reference_window_days) }}</small>
+  </div>
+  <div class="kpi">
+    <div class="kpi-head"><span>{{ _("Lowest recorded") }}{{ unit }}</span>{{ icon("trending-down") }}</div>
+    <strong>{{ money(report.lowest_price) }}</strong>
+    {% if report.lowest_price is not none and report.current_price is not none and report.current_price <= report.lowest_price %}<small class="delta down">{{ _("At its lowest") }}</small>{% else %}<small>{{ _("All-time low") }}</small>{% endif %}
+  </div>
+  <div class="kpi">
+    <div class="kpi-head"><span>{{ _("Your target") }}{{ unit }}</span>{{ icon("target") }}</div>
+    <strong>{{ money(report.target_price) }}</strong>
+    {% if report.target_price is not none and report.current_price is not none %}
+      {% if report.current_price <= report.target_price %}<small class="delta down">{{ icon("target") }}{{ _("Reached") }}</small>
+      {% else %}<small>{{ _("{amount} to go", amount=money(report.current_price - report.target_price)) }}</small>{% endif %}
+    {% elif editable %}<small><a href="#manage">{{ _("Set a target") }}</a></small>
+    {% else %}<small>{{ _("No target") }}</small>{% endif %}
+  </div>
+</section>
+
+{% if assessment %}
+{% set view = verdicts[assessment.verdict] %}
+<div class="notice verdict {{ view.kind }}">{{ icon(view.kind) }}<div><strong>{{ _(view.label) }}.</strong> {{ verdict_text(assessment, report.currency, rules) }}</div></div>
+{% endif %}
+
+<div class="detail-grid">
+  <div class="detail-main">
+    <section class="card chart-panel">
+      <div class="card-header">
+        <div>
+          <h2>{{ _("Price history") }}</h2>
+          <ul class="legend" aria-label="{{ _('Legend') }}">
+            <li class="price">{{ _("Price") }}</li>
+            {% if assessment and assessment.reference_price is not none %}<li class="usual">{{ _("Usual") }}</li>{% endif %}
+            {% if report.target_price is not none %}<li class="target">{{ _("Target") }}</li>{% endif %}
+          </ul>
+        </div>
+        <nav class="segmented" aria-label="{{ _('Period') }}">
+          {% for key, (label, _days) in periods.items() %}
+            <a href="?period={{ key }}" {% if key == period %}aria-current="page"{% endif %}>{{ _(label) }}</a>
+          {% endfor %}
+        </nav>
+      </div>
+      <div class="card-body">
+        {% if report.points %}
+          <figure class="chart-box">{{ chart }}<div class="chart-tip" hidden></div></figure>
+        {% else %}
+          <div class="empty small">{{ icon("clock") }}<p class="muted">{{ _("No prices recorded in this period.") }}</p></div>
+        {% endif %}
+        <details class="table-toggle">
+          <summary>{{ icon("list") }} {{ _("Every check in this period (table view)") }}</summary>
+          <div class="table-wrap"><table class="data">
+            <thead><tr><th>{{ _("Checked") }}</th><th class="num">{{ _("Price") }}</th><th>{{ _("Currency") }}</th></tr></thead>
+            <tbody>{% for point in report.points %}<tr><td>{{ point.observed_at.strftime("%Y-%m-%d %H:%M") }}</td><td class="num">{{ point.price }}</td><td>{{ point.currency or "" }}</td></tr>{% endfor %}</tbody>
+          </table></div>
+        </details>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header"><div><h2>{{ _("Price changes") }}</h2><p class="muted">{{ _("Newest first") }}</p></div></div>
+      {% if changes %}
+      <div class="table-wrap scroll-y">
+        <table class="data changes">
+          <thead><tr><th scope="col">{{ _("Date (UTC)") }}</th><th scope="col" class="num">{{ _("Price") }}</th><th scope="col" class="num">{{ _("Change") }}</th></tr></thead>
+          <tbody>
+          {% for point in changes %}
+            {% set previous = loop.nextitem if not loop.last else none %}
+            {% set kind = "flat" if previous is none else ("down" if point.price < previous.price else "up") %}
+            <tr>
+              <td class="muted">{{ point.observed_at.strftime("%Y-%m-%d %H:%M") }}</td>
+              <td class="num price">{{ money(point.price, point.currency) }}</td>
+              <td class="num">{% if previous is not none %}<span class="delta {{ kind }}">{% if kind == "down" %}{{ icon("arrow-down") }}{% else %}{{ icon("arrow-up") }}{% endif %}{{ money((point.price - previous.price)|abs) }}</span>{% else %}<span class="muted">{{ _("first price") }}</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}<div class="card-body"><p class="muted">{{ _("No changes in this period.") }}</p></div>{% endif %}
+    </section>
+  </div>
+
+  <aside class="detail-side">
+    <section class="card">
+      <div class="card-header"><h2>{{ _("Details") }}</h2></div>
+      <dl class="props">
+        <div><dt>{{ _("Store") }}</dt><dd><a href="{{ report.url }}" target="_blank" rel="noopener noreferrer" class="truncate">{{ host(report.url) }}</a></dd></div>
+        <div><dt>{{ _("Checking") }}</dt><dd><span class="status {{ status_badge(report) }}">{{ status(report) }}</span></dd></div>
+        <div><dt>{{ _("Read from") }}</dt><dd>{{ _("Headless browser") if report.needs_browser else _("Page HTML") }}</dd></div>
+        <div><dt>{{ _("Currency") }}</dt><dd>{{ report.currency or "-" }}</dd></div>
+        <div><dt>{{ _("Checks in period") }}</dt><dd class="num">{{ report.points|length }}</dd></div>
+        <div><dt>{{ _("Alerts") }}</dt><dd class="num">{{ report.alerts|length }}</dd></div>
+      </dl>
+    </section>
+
+    <section class="card">
+      <div class="card-header"><h2>{{ _("Alerts sent") }}</h2></div>
+      {% if report.alerts %}
+      <ul class="alerts">
+        {% for alert in report.alerts %}
+        <li>
+          <span class="alert-icon">{{ icon("bell") }}</span>
+          <div>
+            <strong>{{ reasons(alert) }}</strong>
+            <small class="muted">{{ alert.created_at.strftime("%Y-%m-%d %H:%M") }}</small>
+          </div>
+          <div class="alert-side">
+            <span class="num">{{ money(alert.price, report.currency) }}</span>
+            {% set sent = delivery(alert) %}
+            <span class="status {{ 'success' if sent == 'yes' else 'error' if sent == 'gave up' else 'info' }}">{{ _("Delivered") if sent == "yes" else _("Gave up") if sent == "gave up" else _("Pending") }}</span>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty small">{{ icon("bell") }}<p class="muted">{{ _("No alerts for this product yet.") }}</p></div>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+
+{% if editable %}
+<section class="card manage" id="manage">
+  <div class="card-header"><div><h2>{{ _("Manage this product") }}</h2><p class="muted">{{ _("Changes apply to your subscription only, except how it is read.") if account.is_admin else _("Changes apply to your subscription only.") }}</p></div></div>
+  <form method="post" action="/products/{{ report.product_id }}/target" class="setting">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="setting-text">
+      <strong>{{ icon("target") }}{{ _("Target price") }}</strong>
+      <small class="muted">{{ _("Get an alert when it costs this or less. Leave empty to clear it.") }}</small>
+    </div>
+    <div class="setting-control">
+      <label class="sr-only" for="target">{{ _("Target price") }}{{ unit }}</label>
+      <span class="affix">
+        <input id="target" name="target" inputmode="decimal" value="{{ report.target_price if report.target_price is not none else '' }}" placeholder="{{ _('Empty clears it') }}">
+        {% if report.currency %}<span class="suffix">{{ report.currency }}</span>{% endif %}
+      </span>
+      <button class="button">{{ _("Save target") }}</button>
+    </div>
+  </form>
+  <form method="post" action="/products/{{ report.product_id }}/active" class="setting">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="active" value="{{ 'false' if report.is_active else 'true' }}">
+    <div class="setting-text">
+      <strong>{{ icon("pause" if report.is_active else "play") }}{{ _("Checking") }}</strong>
+      <small class="muted">{{ _("Being checked.") if report.is_active else _("Paused: its history is kept but it is not checked.") }}</small>
+    </div>
+    <div class="setting-control"><button class="button">{{ _("Pause checking") if report.is_active else _("Resume checking") }}</button></div>
+  </form>
+  {% if account.is_admin %}
+  <form method="post" action="/products/{{ report.product_id }}/browser" class="setting">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="browser" value="{{ 'false' if report.needs_browser else 'true' }}">
+    <div class="setting-text">
+      <strong>{{ icon("browser") }}{{ _("How it is read") }} <span class="tag">{{ _("Administrator") }}</span></strong>
+      <small class="muted">{{ _("Read with a headless browser.") if report.needs_browser else _("Read from the downloaded HTML (the browser only if the HTML has no price).") }}</small>
+    </div>
+    <div class="setting-control"><button class="button">{{ _("Read from the HTML") if report.needs_browser else _("Always use the browser") }}</button></div>
+  </form>
+  {% endif %}
+  <form method="post" action="/products/{{ report.product_id }}/remove" class="setting danger-zone">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="setting-text">
+      <strong>{{ icon("trash") }}{{ _("Stop tracking") }}</strong>
+      <label class="check"><input type="checkbox" name="confirm" value="true" required><span>{{ _("Stop tracking this product, with my target and alerts") }}</span></label>
+    </div>
+    <div class="setting-control"><button class="button danger">{{ _("Stop tracking") }}</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

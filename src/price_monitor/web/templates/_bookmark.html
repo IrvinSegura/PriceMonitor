@@ -1,0 +1,21 @@
+{% from "_icons.html" import icon %}
+{# The "Add to Price Monitor" bookmark, with how to install it: it is dragged to the bookmarks
+   bar once, never clicked here (a click only shakes it and shows the steps). The steps show in
+   a tooltip on hover and keyboard focus; `id` keeps each copy's tooltip apart. #}
+{% macro bookmark_installer(bookmarklet, id, small=False) %}
+{% set keys = '<span class="keys"><kbd data-mod-key>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd></span>'|safe %}
+<div class="bookmark-install" data-bookmark-install>
+  <span class="bookmark-anchor">
+    <a class="button{{ ' small' if small }} bookmarklet" href="{{ bookmarklet }}" draggable="true" data-bookmarklet data-t-drag="{{ _("Drag this button to your bookmarks bar; it works from a store's page.") }}" aria-describedby="{{ id }}">{{ icon("plus") }}<span>{{ _("Add to Price Monitor") }}</span></a>
+    <span class="bookmark-tip" role="tooltip" id="{{ id }}">
+      <strong>{{ _("How to add it to your bookmarks") }}</strong>
+      <ol>
+        <li>{{ _("Show the bookmarks bar with {keys}.", keys=keys) }}</li>
+        <li>{{ _("Hold this button, drag it and drop it on the bar.") }}</li>
+        <li>{{ _("On a product's page, click the bookmark.") }}</li>
+      </ol>
+    </span>
+  </span>
+  <p class="bookmark-how" data-bookmark-how><strong>{{ _("Drag it, don't click it.") }}</strong> {{ _("Can't see the bookmarks bar? Press {keys}.", keys=keys) }}</p>
+</div>
+{% endmacro %}
