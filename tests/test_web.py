@@ -27,7 +27,7 @@ from price_monitor.services import accounts
 from price_monitor.storage.models import utcnow
 from price_monitor.storage.repository import ProductRepository
 from price_monitor.storage.users import UserRepository
-from price_monitor.web.app import create_app
+from price_monitor.web.app import _SharedFetcher, create_app
 from price_monitor.web.auth import Identity, SignInError
 from price_monitor.web.exports.photos import PhotoSource
 from price_monitor.web.support import SESSION_COOKIE, STATE_COOKIE
@@ -172,7 +172,9 @@ def make_dashboard(session_factory, source):
             send_telegram=telegram,
             fetch_photos=photos,
         )
-        web = Dashboard(TestClient(app), sign_in, session_factory, settings)
+        # The tests read the English pages; a browser that names no language gets Spanish.
+        client = TestClient(app, headers={"Accept-Language": "en"})
+        web = Dashboard(client, sign_in, session_factory, settings)
         web.telegram = telegram
         web.photos = photos
         return web
@@ -1003,6 +1005,11 @@ def test_pages_follow_the_browsers_language(owner_web) -> None:
     spanish = owner_web.get("/", headers={"Accept-Language": "es-MX,es;q=0.9,en;q=0.8"})
     assert '<html lang="es">' in spanish.text and "Tus productos" in spanish.text
 
+    # A browser that names no language the dashboard has gets Spanish.
+    for header in ("", "de-DE,fr;q=0.8"):
+        default = owner_web.get("/", headers={"Accept-Language": header})
+        assert '<html lang="es">' in default.text and "Tus productos" in default.text
+
 
 def test_the_language_switch_is_remembered(owner_web) -> None:
     switched = owner_web.get("/language/es?next=/add", follow_redirects=False)
@@ -1406,3 +1413,11 @@ def test_the_add_limit_follows_its_setting(make_dashboard) -> None:
     refused = web.post("/products", {"url": f"{URL}?n=2", "skip_check": "true"})
 
     assert refused.status_code == 429
+
+
+async def test_the_dashboard_waits_for_a_render_no_longer_than_the_browser_service() -> None:
+    shared = _SharedFetcher(Settings(browser_timeout_seconds=7, browser_fallback=False))
+    async with shared() as fetcher:
+        # Past one whole render (2 x 7 s), whoever added the product is told it is busy.
+        assert fetcher._render_wait_seconds == 14  # type: ignore[attr-defined]
+    await shared.aclose()
