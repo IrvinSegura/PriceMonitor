@@ -397,6 +397,93 @@ class _FakePlaywright:
         pass
 
 
+class _FakeBrowser:
+    def __init__(self, new_context=None) -> None:
+        self.closed = False
+        self._new_context = new_context
+
+    def is_connected(self) -> bool:
+        return True
+
+    async def new_context(self, **_options):
+        return await self._new_context()
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+async def test_a_render_cancelled_while_chromium_starts_leaves_it_to_the_next(
+    monkeypatch,
+) -> None:
+    pytest.importorskip("playwright")
+    import playwright.async_api
+
+    launching, go_on = asyncio.Event(), asyncio.Event()
+    launched: list[_FakeBrowser] = []
+    stopped: list[bool] = []
+
+    class Chromium:
+        async def launch(self, **_options):
+            launching.set()
+            await go_on.wait()
+            launched.append(_FakeBrowser())
+            return launched[-1]
+
+    class Driver:
+        chromium = Chromium()
+
+        async def stop(self) -> None:
+            stopped.append(True)
+
+    class Starter:
+        async def start(self):
+            return Driver()
+
+    monkeypatch.setattr(playwright.async_api, "async_playwright", Starter)
+    renderer = BrowserRenderer(user_agent="test", timeout_seconds=5)
+
+    first = asyncio.create_task(renderer._ensure_browser())
+    await asyncio.wait_for(launching.wait(), 1)
+    first.cancel()  # its client left
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    go_on.set()
+    browser = await asyncio.wait_for(renderer._ensure_browser(), 1)
+    await renderer.aclose()
+
+    assert launched == [browser]  # one Chromium, used by the next render
+    assert browser.closed and stopped == [True]
+
+
+async def test_a_render_cancelled_while_its_context_is_made_closes_it() -> None:
+    pytest.importorskip("playwright")
+    making, go_on = asyncio.Event(), asyncio.Event()
+
+    class Context:
+        closed = False
+
+        async def close(self) -> None:
+            Context.closed = True
+
+    async def new_context() -> Context:
+        making.set()
+        await go_on.wait()
+        return Context()
+
+    renderer = BrowserRenderer(user_agent="test", timeout_seconds=5)
+    renderer._browser = _FakeBrowser(new_context)  # type: ignore[assignment]
+
+    render = asyncio.create_task(renderer.render("https://store.example/p/1"))
+    await asyncio.wait_for(making.wait(), 1)
+    render.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await render
+    go_on.set()
+    await asyncio.wait_for(asyncio.gather(*renderer._closing_late), 1)
+
+    assert Context.closed
+
+
 @pytest.mark.parametrize("sandbox", [True, False])
 async def test_the_sandbox_setting_reaches_chromium(monkeypatch, sandbox) -> None:
     pytest.importorskip("playwright")
