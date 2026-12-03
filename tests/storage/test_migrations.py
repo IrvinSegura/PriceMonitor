@@ -1,12 +1,13 @@
 """Schema migrations on SQLite, and on PostgreSQL when PM_TEST_POSTGRES_URL points to a
 throwaway database (its tables are dropped), for example:
 
-    docker compose up -d db
+    docker compose -f compose.yaml -f compose.db-port.yaml up -d db
     docker compose exec db createdb -U price_monitor price_monitor_test
-    PM_TEST_POSTGRES_URL=postgresql+psycopg://price_monitor:price_monitor@127.0.0.1:5432/price_monitor_test
+    PM_TEST_POSTGRES_URL=postgresql+psycopg://price_monitor:<POSTGRES_PASSWORD>@127.0.0.1:5432/price_monitor_test
 
-Use 127.0.0.1, not localhost: on Windows localhost tries IPv6 first and Compose only
-publishes the port on IPv4, so the connection hangs.
+compose.db-port.yaml publishes the database's port, which compose.yaml alone does not (5432,
+or PM_POSTGRES_PORT). Use 127.0.0.1, not localhost: on Windows localhost tries IPv6 first
+and Compose only publishes the port on IPv4, so the connection hangs.
 """
 
 import os

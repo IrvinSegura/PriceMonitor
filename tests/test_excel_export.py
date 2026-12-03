@@ -3,6 +3,7 @@
 import io
 import zipfile
 
+import pytest
 from openpyxl import Workbook
 
 from price_monitor.web.exports.excel import _write
@@ -73,6 +74,46 @@ def test_a_report_reads_only_the_newest_checks(session_factory, monkeypatch) -> 
     assert all(
         p.observed_at >= datetime(2026, 1, 1, 2) for line in report.products for p in line.history
     )
+
+
+def test_a_report_under_the_limit_skips_looking_for_a_cutoff(session_factory, monkeypatch) -> None:
+    from price_monitor.storage.repository import ProductRepository
+
+    owner_id = _two_products_checked_three_times(session_factory)
+    monkeypatch.setattr(
+        ProductRepository,
+        "nth_newest_check",
+        lambda *_args: pytest.fail("sorted the checks of a small report"),
+    )
+
+    report = _report(session_factory, owner_id)
+
+    assert [len(line.history) for line in report.products] == [3, 3]
+
+
+@pytest.mark.parametrize(("limit", "sorted_checks"), [(6, False), (5, True)])
+def test_the_cutoff_is_looked_for_only_past_the_limit(
+    session_factory, monkeypatch, limit, sorted_checks
+) -> None:
+    from price_monitor.storage.repository import ProductRepository
+    from price_monitor.web.exports import data
+
+    owner_id = _two_products_checked_three_times(session_factory)  # 6 checks in all
+    monkeypatch.setattr(data, "MAX_HISTORY_POINTS", limit)
+    calls: list[int] = []
+    nth_newest_check = ProductRepository.nth_newest_check
+
+    def counted(self, product_ids, n):
+        calls.append(n)
+        return nth_newest_check(self, product_ids, n)
+
+    monkeypatch.setattr(ProductRepository, "nth_newest_check", counted)
+
+    report = _report(session_factory, owner_id)
+
+    assert calls == ([limit] if sorted_checks else [])
+    if not sorted_checks:  # exactly at the limit, every check is still shown
+        assert [len(line.history) for line in report.products] == [3, 3]
 
 
 def test_the_history_sheet_keeps_the_newest_rows_product_by_product(
