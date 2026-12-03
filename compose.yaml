@@ -46,16 +46,22 @@ x-app: &app
     # The `backup` service below dumps the database; the app image has no pg_dump.
     PM_BACKUP_DIR: ""
     # Pages are rendered in the `browser` service: Chromium never runs next to the
-    # database password and the Telegram token.
-    PM_BROWSER_SERVICE_URL: http://browser:8502
+    # database password and the Telegram token. It is reached through its Unix socket, not a
+    # network, so it can't open a connection to these services either.
+    PM_BROWSER_SERVICE_URL: unix:///run/browser/browser.sock
+    # The same value the `browser` service checks (the anchor is reused there).
+    PM_BROWSER_SERVICE_TOKEN: &browser-service-token ${PM_BROWSER_SERVICE_TOKEN:?Set PM_BROWSER_SERVICE_TOKEN in .env before the first start}
+  volumes:
+    # Read-only: opening the socket needs no write access, so they can't change the folder.
+    - browser-socket:/run/browser:ro
   depends_on:
     migrate:
       condition: service_completed_successfully
+    # Started, not healthy: a browser that never gets healthy must not keep the monitor and
+    # the dashboard down for the stores that need no JavaScript. Its socket is up within a
+    # second, well before `migrate` is done; a render that still finds none just fails.
     browser:
       condition: service_started
-  networks:
-    - default
-    - browser
 
 services:
   db:
@@ -66,9 +72,9 @@ services:
       POSTGRES_DB: price_monitor
     volumes:
       - pgdata:/var/lib/postgresql/data
-    # Only reachable from this machine, for the CLI and the PostgreSQL tests.
-    ports:
-      - "127.0.0.1:${PM_POSTGRES_PORT:-5432}:5432"
+    # No published port: Docker lets any container on the host reach a published one, the
+    # `browser` service's included. compose.db-port.yaml publishes it on 127.0.0.1 for the
+    # host CLI and the PostgreSQL tests.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U price_monitor -d price_monitor"]
       interval: 5s
@@ -80,19 +86,25 @@ services:
   migrate:
     <<: *app
     command: ["db", "upgrade"]
+    # Renders nothing: no browser socket.
+    volumes: []
     depends_on:
       db:
         condition: service_healthy
-    networks:
-      - default
     restart: "no"
 
   # Headless Chromium for the stores that build their prices with JavaScript, behind a small
-  # API only the monitor and the dashboard reach (the `browser` network). No .env, no
-  # database and no secret: a page that broke out of the browser would find nothing here.
+  # API on a Unix socket that only the monitor and the dashboard mount, and that asks for
+  # PM_BROWSER_SERVICE_TOKEN. No .env, no database and no secret but that token: a page that
+  # broke out of the browser would find nothing worth taking here. On a network of its own it
+  # reaches the internet and no unpublished service; what Docker still lets through is any
+  # port published on the host (the dashboard's) and host services listening on every
+  # address.
   browser:
     <<: *image
-    command: ["browser-service", "--host", "0.0.0.0", "--port", "8502"]
+    command: ["browser-service", "--socket", "/run/browser/browser.sock"]
+    volumes:
+      - browser-socket:/run/browser
     # Docker's default seccomp profile, plus the namespaces and chroot Chromium's sandbox
     # needs; only this service gets them.
     security_opt:
@@ -100,20 +112,25 @@ services:
       - seccomp=deploy/chrome-seccomp.json
     # Only the settings that shape a render, taken from .env when they are set there. The
     # sandbox is always on here: the seccomp profile above allows it.
+    # A name with no value is passed through only when it is set. PM_ALLOW_PRIVATE_ADDRESSES
+    # too, on purpose: a store on your own network renders as it downloads. With it on, the
+    # browser also reaches the host and the Docker gateway (the service warns at start).
     environment:
-      - PM_BROWSER_SANDBOX=true
-      - PM_USER_AGENT
-      - PM_REQUEST_TIMEOUT_SECONDS
-      - PM_MAX_CONCURRENT_REQUESTS
-      - PM_MIN_SECONDS_BETWEEN_SAME_HOST
-      - PM_RESPECT_ROBOTS_TXT
-      - PM_ALLOW_PRIVATE_ADDRESSES
-      - PM_BROWSER_TIMEOUT_SECONDS
-      - PM_MAX_BROWSER_PAGES
+      PM_BROWSER_SANDBOX: "true"
+      PM_BROWSER_SERVICE_TOKEN: *browser-service-token
+      PM_USER_AGENT:
+      PM_REQUEST_TIMEOUT_SECONDS:
+      PM_MAX_CONCURRENT_REQUESTS:
+      PM_MIN_SECONDS_BETWEEN_SAME_HOST:
+      PM_RESPECT_ROBOTS_TXT:
+      PM_ALLOW_PRIVATE_ADDRESSES:
+      PM_BROWSER_TIMEOUT_SECONDS:
+      PM_MAX_BROWSER_PAGES:
     networks:
       - browser
+    # GET /health over the socket (HTTP by hand: the image has no curl), which needs no token.
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8502/health')"]
+      test: ["CMD", "python", "-c", "import socket; s = socket.socket(socket.AF_UNIX); s.connect('/run/browser/browser.sock'); s.sendall(b'GET /health HTTP/1.0\\r\\n\\r\\n'); assert b' 200 ' in s.recv(64)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -178,8 +195,9 @@ services:
 
 volumes:
   pgdata:
+  # The browser service's Unix socket, shared with the monitor and the dashboard.
+  browser-socket:
 
 networks:
-  # The monitor and the dashboard with the browser service; it reaches the internet, never
-  # the database.
+  # The browser service alone: it reaches the internet, never the other services.
   browser:

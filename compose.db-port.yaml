@@ -1,0 +1,11 @@
+# Publishes the database on this computer only (127.0.0.1), for the host CLI and the
+# PostgreSQL tests. Off by default: Docker lets any container on the host reach a published
+# port, so the `browser` service could knock on it too. Add it to any compose command:
+#
+#   docker compose -f compose.yaml -f compose.db-port.yaml up -d
+#
+# PM_POSTGRES_PORT changes the host port (5432).
+services:
+  db:
+    ports:
+      - "127.0.0.1:${PM_POSTGRES_PORT:-5432}:5432"
