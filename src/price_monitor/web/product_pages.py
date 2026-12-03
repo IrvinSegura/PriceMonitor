@@ -67,9 +67,9 @@ def home(
         return support.render(request, "sign_in.html", None, sign_in_token=sign_in_token)
 
     account = support.current_account(request)
-    gate = support.gate(request, account)
-    if gate is not None or account is None:
-        return gate or support.redirect("/")
+    not_ready = support.not_ready_page(request, account)
+    if not_ready is not None or account is None:
+        return not_ready or support.redirect("/")
     reports = _overview_reports(request, account)
     return support.render(
         request, "home.html", account, reports=reports, stats=views.overview_stats(reports)
@@ -154,9 +154,9 @@ def add_page(request: Request, url: str = "") -> Response:
     """The add form; `?url=` fills in its address, as the "Add to Price Monitor" bookmark
     does from a store's page. Nothing is added until the person sends the form."""
     account = support.current_account(request)
-    gate = support.gate(request, account)
-    if gate is not None or account is None:
-        return gate or support.redirect("/")
+    not_ready = support.not_ready_page(request, account)
+    if not_ready is not None or account is None:
+        return not_ready or support.redirect("/")
     if support.settings_of(request).dashboard_read_only:
         return support.redirect("/")
     return _add_page(request, account, form={"url": url[:2048]} if url else None)
@@ -177,9 +177,9 @@ def jump_to_product(
 @router.get("/products/{product_id}", response_class=HTMLResponse)
 def product_page(request: Request, product_id: int, period: str = views.DEFAULT_PERIOD) -> Response:
     account = support.current_account(request)
-    gate = support.gate(request, account)
-    if gate is not None or account is None:
-        return gate or support.redirect("/")
+    not_ready = support.not_ready_page(request, account)
+    if not_ready is not None or account is None:
+        return not_ready or support.redirect("/")
     settings = support.settings_of(request)
     rules = settings.insight_rules()
     if period not in views.PERIODS:
