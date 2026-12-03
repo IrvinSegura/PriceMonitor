@@ -7,6 +7,7 @@ import asyncio
 import atexit
 import importlib.util
 import logging
+import sys
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -19,7 +20,7 @@ from sqlalchemy import create_engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from price_monitor import __version__
-from price_monitor.config import get_settings
+from price_monitor.config import LOOPBACK_HOSTS, UNIX_SOCKET_SCHEME, get_settings
 from price_monitor.core.money import format_money
 from price_monitor.scraping.extractors import PriceNotFoundError
 from price_monitor.scraping.fetcher import FetchError, PageFetcher
@@ -454,32 +455,113 @@ def browser_service(
     host: Annotated[
         str,
         typer.Option(
-            help="Address to listen on. Anyone who reaches it can have pages rendered, so "
-            "keep it on this computer or a private network (Docker Compose does).",
+            help="Address to listen on. Any other than this computer's needs "
+            "PM_BROWSER_SERVICE_TOKEN and HTTPS (--ssl-certfile, --ssl-keyfile), since whoever "
+            "reaches it can have pages rendered.",
         ),
     ] = "127.0.0.1",
+    socket_path: Annotated[
+        str | None,
+        typer.Option(
+            "--socket",
+            help="Listen on this Unix socket instead of a port (Docker Compose does). Needs "
+            "PM_BROWSER_SERVICE_TOKEN: any local user may open the socket.",
+        ),
+    ] = None,
+    ssl_certfile: Annotated[
+        Path | None,
+        typer.Option(help="Serve HTTPS with this certificate (PEM); clients use https://."),
+    ] = None,
+    ssl_keyfile: Annotated[
+        Path | None, typer.Option(help="The private key (PEM) of --ssl-certfile.")
+    ] = None,
 ) -> None:
     """Render pages in headless Chromium for the monitor and the dashboard
     (PM_BROWSER_SERVICE_URL), apart from the database and every secret."""
     if any(importlib.util.find_spec(name) is None for name in ("starlette", "uvicorn")):
         _fail('The browser service needs extra packages: python -m pip install -e ".[dashboard]"')
+    settings = get_settings()
+    problem = _browser_service_problem(
+        host=host,
+        socket_path=socket_path,
+        ssl_certfile=ssl_certfile,
+        ssl_keyfile=ssl_keyfile,
+        has_token=settings.browser_service_token is not None,
+    )
+    if problem is not None:
+        _fail(problem)
+    https = ssl_certfile is not None
     from price_monitor.scraping.browser import INSTALL_HINT, playwright_installed
 
     if not playwright_installed():
         # Kept running (no restart loop in Docker): each render then says how to install it.
         console.print(f"[yellow]Without the browser every render fails. Install it: {INSTALL_HINT}")
+    if settings.allow_private_addresses:
+        console.print(
+            "[yellow]PM_ALLOW_PRIVATE_ADDRESSES is on: the pages rendered here can reach your "
+            "local network and this computer's services, not only public websites."
+        )
     import uvicorn
 
     from price_monitor.scraping.browser_service import create_browser_app
 
-    console.print(f"Browser service on http://{host}:{port}")
+    scheme = "https" if https else "http"
+    address = (
+        f"{UNIX_SOCKET_SCHEME}{socket_path}"
+        if socket_path is not None
+        else f"{scheme}://{host}:{port}"
+    )
+    console.print(f"Browser service on {escape(address)}")
     uvicorn.run(
-        create_browser_app(get_settings()),
+        create_browser_app(settings),
         host=host,
         port=port,
+        uds=socket_path,
+        ssl_certfile=ssl_certfile,
+        ssl_keyfile=ssl_keyfile,
         log_config=None,
         server_header=False,
         access_log=False,  # every request is a POST /render; the store URLs stay out of logs
+    )
+
+
+def _browser_service_problem(
+    *,
+    host: str,
+    socket_path: str | None,
+    ssl_certfile: Path | None,
+    ssl_keyfile: Path | None,
+    has_token: bool,
+) -> str | None:
+    """Why the browser service must not start with these options, or None when it may.
+    Whoever reaches it can have pages rendered: only this computer may skip the token, and
+    the token never crosses a network in clear."""
+    if (ssl_certfile is None) != (ssl_keyfile is None):
+        return "--ssl-certfile and --ssl-keyfile go together."
+    https = ssl_certfile is not None
+    if socket_path is not None:
+        if sys.platform == "win32":
+            return "Windows can't serve a Unix socket: use --host and --port instead."
+        if https:
+            return "A Unix socket never leaves this computer: --ssl-certfile is only for --host."
+        # uvicorn makes the socket file writable by everyone: only the token keeps others out.
+        return None if has_token else _token_required_message(socket_path)
+    if host in LOOPBACK_HOSTS:
+        return None
+    if not has_token:
+        return _token_required_message(host)
+    if not https:
+        return (
+            f"Serve HTTPS to listen on {host} (--ssl-certfile and --ssl-keyfile): over plain "
+            "HTTP the token would cross the network in clear."
+        )
+    return None
+
+
+def _token_required_message(where: str) -> str:
+    return (
+        f"Set PM_BROWSER_SERVICE_TOKEN (here and in its clients) to listen on {where}: "
+        "anyone who reaches the service could have it render pages."
     )
 
 

@@ -84,10 +84,11 @@ def test_translations_keep_their_placeholders() -> None:
 @pytest.mark.parametrize(
     ("cookie", "header", "expected"),
     [
-        (None, None, "en"),
+        (None, None, "es"),  # Spanish unless the browser asks for English
         (None, "es-MX,es;q=0.9", "es"),
         (None, "fr-FR,es;q=0.5", "es"),
-        (None, "de", "en"),
+        (None, "de", "es"),
+        (None, "en-US,en;q=0.9", "en"),
         (None, "es;q=0, en", "en"),
         (None, "en;q=0.4, es;q=0.8", "es"),
         ("en", "es", "en"),

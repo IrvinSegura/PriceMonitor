@@ -62,9 +62,9 @@ def _local_path(next: str) -> str:
 @router.get("/profile", response_class=HTMLResponse)
 def profile_page(request: Request) -> Response:
     account = support.current_account(request)
-    gate = support.gate(request, account)
-    if gate is not None or account is None:
-        return gate or support.redirect("/")
+    not_ready = support.not_ready_page(request, account)
+    if not_ready is not None or account is None:
+        return not_ready or support.redirect("/")
     settings = support.settings_of(request)
     main_admin = settings.telegram_enabled and accounts.is_main_admin(
         account, admin_email=settings.admin_email, owner_chat=settings.telegram_chat_id

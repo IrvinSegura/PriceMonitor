@@ -2,7 +2,7 @@
 
 Text is looked up by its English wording, so anything without a translation still reads in
 English. The language comes from the "pm_lang" cookie (set by the switcher in the sidebar),
-else from the browser's Accept-Language, else English. It is kept in a context variable for the
+else from the browser's Accept-Language, else Spanish. It is kept in a context variable for the
 request, so templates, view helpers and route handlers all translate without passing it around.
 """
 
@@ -25,6 +25,7 @@ from price_monitor.i18n import (
 )
 
 __all__ = [
+    "DASHBOARD_LANGUAGE",
     "DEFAULT_LANGUAGE",
     "LANGUAGES",
     "LANGUAGE_COOKIE",
@@ -39,6 +40,9 @@ __all__ = [
 ]
 
 LANGUAGE_COOKIE = "pm_lang"
+# What the dashboard shows when neither the cookie nor the browser names a language it has.
+# The CLI keeps the English of DEFAULT_LANGUAGE.
+DASHBOARD_LANGUAGE = "es"
 
 
 def short_date(when: datetime) -> str:
@@ -52,7 +56,7 @@ def pick_language(cookie: str | None, accept_language: str | None) -> str:
     if cookie in LANGUAGES:
         return cookie
     # Accept-Language: "es-MX,es;q=0.9,en;q=0.8". The highest weight wins; q=0 means "not this".
-    best, best_weight = DEFAULT_LANGUAGE, 0.0
+    best, best_weight = DASHBOARD_LANGUAGE, 0.0
     for part in (accept_language or "").split(","):
         code, *params = (piece.strip() for piece in part.split(";"))
         weight = 1.0

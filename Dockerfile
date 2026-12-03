@@ -24,7 +24,10 @@ RUN if [ "$WITH_BROWSER" = "true" ]; then extras="postgres,dashboard,browser"; \
     fi \
     && rm -rf /build
 
-RUN useradd --create-home --uid 10001 app
+# Where the browser service's Unix socket lives (a volume in compose.yaml): a new volume
+# takes this folder's owner, so the service can create its socket there.
+RUN useradd --create-home --uid 10001 app \
+    && install -d -o app -g app -m 755 /run/browser
 USER app
 WORKDIR /home/app
 

@@ -137,7 +137,9 @@ async def sign_in_callback(request: Request) -> Response:
         admin_email=settings.admin_email,
     )
     if account.is_blocked:
-        return await run_in_threadpool(support.gate, request, account) or support.redirect("/")
+        return await run_in_threadpool(
+            support.not_ready_page, request, account
+        ) or support.redirect("/")
     old = request.cookies.get(support.SESSION_COOKIE)
     if old:
         await run_in_threadpool(accounts.end_session, sessions, old)
@@ -214,7 +216,9 @@ async def telegram_page(request: Request) -> Response:
     account = await run_in_threadpool(support.current_account, request)
     # Also while waiting for approval: the bot then tells them when they're let in.
     if account is None or support.stage_of(settings, account) not in ("ready", "waiting"):
-        return await run_in_threadpool(support.gate, request, account) or support.redirect("/")
+        return await run_in_threadpool(
+            support.not_ready_page, request, account
+        ) or support.redirect("/")
     # The bot answers from the monitor's process: while that is stopped, nobody answers the
     # link, so the page says so instead of waiting for nothing.
     health = await run_in_threadpool(

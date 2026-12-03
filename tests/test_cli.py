@@ -1,6 +1,7 @@
 """The command line, run in-process against a throwaway SQLite database."""
 
 import logging
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -143,6 +144,88 @@ def test_dashboard_refuses_half_configured_sign_in(cli, monkeypatch) -> None:
     result = cli("dashboard")
 
     assert result.exit_code == 1 and "PM_FACEBOOK_CLIENT_SECRET" in result.output
+
+
+_SOCKET = "/run/browser/browser.sock"
+_TOKEN = "s3cret-s3cret-s3cret"
+
+
+@pytest.mark.parametrize("args", [["--host", "192.168.1.20"], ["--socket", _SOCKET]])
+def test_the_browser_service_needs_a_token_where_others_reach_it(cli, monkeypatch, args) -> None:
+    monkeypatch.setattr("price_monitor.cli.sys.platform", "linux")
+    monkeypatch.setattr("uvicorn.run", lambda *_, **__: pytest.fail("started anyway"))
+
+    result = cli("browser-service", *args)
+
+    assert result.exit_code == 1 and "PM_BROWSER_SERVICE_TOKEN" in result.output
+
+
+@pytest.mark.parametrize(
+    ("args", "token", "where"),
+    [
+        (["--host", "127.0.0.1"], None, {"host": "127.0.0.1", "uds": None}),
+        (
+            ["--host", "192.168.1.20", "--ssl-certfile", "c.pem", "--ssl-keyfile", "k.pem"],
+            _TOKEN,
+            {"host": "192.168.1.20", "uds": None, "ssl_certfile": Path("c.pem")},
+        ),
+        (["--socket", _SOCKET], _TOKEN, {"uds": _SOCKET}),
+    ],
+)
+def test_the_browser_service_starts_where_it_is_safe(cli, monkeypatch, args, token, where) -> None:
+    monkeypatch.setattr("price_monitor.cli.sys.platform", "linux")
+    if token is not None:
+        monkeypatch.setenv("PM_BROWSER_SERVICE_TOKEN", token)
+    get_settings.cache_clear()
+    seen: dict = {}
+    monkeypatch.setattr("uvicorn.run", lambda _app, **options: seen.update(options))
+
+    result = cli("browser-service", *args)
+
+    assert result.exit_code == 0, result.output
+    assert where.items() <= seen.items()
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--host", "192.168.1.20"], "HTTPS"),
+        (["--host", "192.168.1.20", "--ssl-certfile", "c.pem"], "go together"),
+        (["--socket", _SOCKET, "--ssl-certfile", "c.pem", "--ssl-keyfile", "k.pem"], "--host"),
+    ],
+)
+def test_the_browser_service_serves_https_off_this_computer(
+    cli, monkeypatch, args, message
+) -> None:
+    monkeypatch.setattr("price_monitor.cli.sys.platform", "linux")
+    monkeypatch.setenv("PM_BROWSER_SERVICE_TOKEN", _TOKEN)
+    get_settings.cache_clear()
+    monkeypatch.setattr("uvicorn.run", lambda *_, **__: pytest.fail("started anyway"))
+
+    result = cli("browser-service", *args)
+
+    assert result.exit_code == 1 and message in result.output
+
+
+def test_the_browser_service_warns_when_private_addresses_are_allowed(cli, monkeypatch) -> None:
+    monkeypatch.setenv("PM_ALLOW_PRIVATE_ADDRESSES", "true")
+    get_settings.cache_clear()
+    monkeypatch.setattr("uvicorn.run", lambda *_, **__: None)
+
+    result = cli("browser-service", "--host", "127.0.0.1")
+
+    assert result.exit_code == 0 and "PM_ALLOW_PRIVATE_ADDRESSES is on" in result.output
+
+
+def test_the_browser_service_socket_needs_linux_or_macos(cli, monkeypatch) -> None:
+    monkeypatch.setattr("price_monitor.cli.sys.platform", "win32")
+    monkeypatch.setenv("PM_BROWSER_SERVICE_TOKEN", _TOKEN)
+    get_settings.cache_clear()
+    monkeypatch.setattr("uvicorn.run", lambda *_, **__: pytest.fail("started anyway"))
+
+    result = cli("browser-service", "--socket", _SOCKET)
+
+    assert result.exit_code == 1 and "Unix socket" in result.output
 
 
 def test_the_access_log_hides_query_strings() -> None:

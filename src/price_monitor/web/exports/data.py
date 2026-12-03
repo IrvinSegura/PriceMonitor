@@ -202,8 +202,16 @@ def _lines(
     the report shows is kept once its lines are made."""
     product_ids = list(dict.fromkeys(s.product_id for s in subscriptions))
     window_start = now - timedelta(days=rules.reference_window_days)
+    # One small row per product, read from an index: also says how many checks there are.
+    summaries = repository.summaries(product_ids=product_ids) if product_ids else {}
     if full:
-        cutoff = repository.nth_newest_check(product_ids, MAX_HISTORY_POINTS)
+        checks = sum(summary.observation_count for summary in summaries.values())
+        # Finding the cutoff sorts the newest checks; with fewer than the limit there is none.
+        cutoff = (
+            repository.nth_newest_check(product_ids, MAX_HISTORY_POINTS)
+            if checks > MAX_HISTORY_POINTS
+            else None
+        )
         chart_since = datetime.min if cutoff is None else cutoff
         read_since = None if cutoff is None else min(cutoff, window_start)
     else:
@@ -215,7 +223,7 @@ def _lines(
     for start in range(0, len(product_ids), _BATCH):
         batch = product_ids[start : start + _BATCH]
         prices = _Prices(
-            repository.summaries(product_ids=batch),
+            {product_id: summaries[product_id] for product_id in batch if product_id in summaries},
             repository.price_points_for(batch, since=read_since),
             chart_since,
         )

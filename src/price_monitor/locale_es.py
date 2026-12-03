@@ -545,6 +545,18 @@ ES: dict[str, str] = {
         "a un administrador."
     ),
     "Browser rendering is not available": "El navegador para mostrar páginas no está disponible",
+    "The browser is busy; try again later": (
+        "El navegador está ocupado; vuelve a intentarlo más tarde"
+    ),
+    "Price Monitor is shutting down; try again later": (
+        "Price Monitor se está apagando; vuelve a intentarlo más tarde"
+    ),
+    "The browser service is busy; try again later": (
+        "El servicio del navegador está ocupado; vuelve a intentarlo más tarde"
+    ),
+    "The browser service took too long to render the page": (
+        "El servicio del navegador tardó demasiado en mostrar la página"
+    ),
     "{url} is not a valid URL": "{url} no es una URL válida",
     "{text} is not a valid amount; use a plain number like 1299.99": (
         "{text} no es una cantidad válida; usa un número simple como 1299.99"

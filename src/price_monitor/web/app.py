@@ -31,6 +31,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import Response
 
 from price_monitor.config import Settings, get_settings
+from price_monitor.scraping.browser_service import page_wait_seconds
 from price_monitor.scraping.fetcher import PageFetcher
 from price_monitor.scraping.scraper import PageSource
 from price_monitor.services.notifications import TelegramNotifier
@@ -174,7 +175,11 @@ class _SharedFetcher:
     @contextlib.asynccontextmanager
     async def __call__(self) -> AsyncIterator[PageSource]:
         if self._fetcher is None:
-            self._fetcher = PageFetcher.from_settings(self._settings)
+            # Someone is waiting for the page: past the browser service's own wait, they are
+            # told the browser is busy instead of watching the page load forever.
+            self._fetcher = PageFetcher.from_settings(
+                self._settings, render_wait_seconds=page_wait_seconds(self._settings)
+            )
         yield self._fetcher
 
     async def aclose(self) -> None:

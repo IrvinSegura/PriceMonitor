@@ -20,7 +20,15 @@ from price_monitor.scraping.errors import FetchError
 from price_monitor.scraping.responses import read_capped
 
 if TYPE_CHECKING:
-    from playwright.async_api import Browser, Page, Playwright, Request, Route, WebSocketRoute
+    from playwright.async_api import (
+        Browser,
+        BrowserContext,
+        Page,
+        Playwright,
+        Request,
+        Route,
+        WebSocketRoute,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +57,10 @@ class BrowserRenderer:
         self._start_lock = asyncio.Lock()
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
+        # The browser's start while it runs, and the renders cancelled mid-way whose new
+        # context is still to be closed (kept here so the tasks are not garbage-collected).
+        self._starting: asyncio.Future[Browser] | None = None
+        self._closing_late: set[asyncio.Task[None]] = set()
 
     async def render(
         self,
@@ -78,13 +90,23 @@ class BrowserRenderer:
 
         browser = await self._ensure_browser()
         # A fresh context per page: no cookies or storage leak from one store to another.
-        try:
-            context = await browser.new_context(
+        creating = asyncio.ensure_future(
+            browser.new_context(
                 user_agent=self._user_agent,
                 locale="es-MX",
                 accept_downloads=False,
                 service_workers="block",
             )
+        )
+        try:
+            # Shielded: if the render is cancelled now, Chromium still makes the context, and
+            # it is closed once it exists instead of staying open for good.
+            context = await asyncio.shield(creating)
+        except asyncio.CancelledError:
+            closing = asyncio.create_task(_close_when_made(creating))
+            self._closing_late.add(closing)
+            closing.add_done_callback(self._closing_late.discard)
+            raise
         except PlaywrightError as exc:
             raise FetchError(f"The browser failed: {_first_line(exc)}") from exc
         try:
@@ -151,6 +173,11 @@ class BrowserRenderer:
         self._playwright = None
 
     async def aclose(self) -> None:
+        starting, self._starting = self._starting, None
+        if starting is not None:
+            # A start no render waits for any more: close what it started too.
+            with contextlib.suppress(FetchError):
+                self._browser = await starting
         if self._browser is not None:
             await self._browser.close()
             self._browser = None
@@ -164,31 +191,55 @@ class BrowserRenderer:
                 logger.warning("The browser stopped; starting it again")
                 await self._aclose_quietly()
             if self._browser is None:
-                from playwright.async_api import Error as PlaywrightError
-                from playwright.async_api import async_playwright
-
-                playwright = await async_playwright().start()
+                if self._starting is None:
+                    self._starting = asyncio.ensure_future(self._start())
+                starting = self._starting
                 try:
-                    # Playwright turns Chromium's sandbox off unless asked for it.
-                    self._browser = await playwright.chromium.launch(
-                        headless=True, args=_LAUNCH_ARGS, chromium_sandbox=self._sandbox
-                    )
-                except PlaywrightError as exc:
-                    await playwright.stop()
-                    if self._sandbox and "sandbox" in str(exc).casefold():
-                        # Root, or a container whose seccomp profile blocks the sandbox.
-                        raise FetchError(
-                            f"Could not start the browser ({_first_line(exc)}). Its sandbox "
-                            "is not available here: allow it (in Docker, with the seccomp "
-                            "profile in deploy/chrome-seccomp.json, as compose.yaml does)"
-                        ) from exc
-                    raise FetchError(
-                        f"Could not start the browser ({_first_line(exc)}). Install it with: "
-                        f"{INSTALL_HINT}"
-                    ) from exc
-                self._playwright = playwright
-                logger.debug("Started headless Chromium")
+                    # Shielded: a render cancelled meanwhile (its client left) leaves the start
+                    # to the next render, instead of a Chromium that nobody would ever close.
+                    self._browser = await asyncio.shield(starting)
+                finally:
+                    if starting.done():
+                        self._starting = None
             return self._browser
+
+    async def _start(self) -> Browser:
+        from playwright.async_api import Error as PlaywrightError
+        from playwright.async_api import async_playwright
+
+        playwright = await async_playwright().start()
+        try:
+            # Playwright turns Chromium's sandbox off unless asked for it.
+            browser = await playwright.chromium.launch(
+                headless=True, args=_LAUNCH_ARGS, chromium_sandbox=self._sandbox
+            )
+        except PlaywrightError as exc:
+            await playwright.stop()
+            if self._sandbox and "sandbox" in str(exc).casefold():
+                # Root, or a container whose seccomp profile blocks the sandbox.
+                raise FetchError(
+                    f"Could not start the browser ({_first_line(exc)}). Its sandbox "
+                    "is not available here: allow it (in Docker, with the seccomp "
+                    "profile in deploy/chrome-seccomp.json, as compose.yaml does)"
+                ) from exc
+            raise FetchError(
+                f"Could not start the browser ({_first_line(exc)}). Install it with: {INSTALL_HINT}"
+            ) from exc
+        except BaseException:
+            await playwright.stop()
+            raise
+        self._playwright = playwright
+        logger.debug("Started headless Chromium")
+        return browser
+
+
+async def _close_when_made(creating: asyncio.Future[BrowserContext]) -> None:
+    """Closes the context of a cancelled render once Chromium has made it."""
+    from playwright.async_api import Error as PlaywrightError
+
+    with contextlib.suppress(PlaywrightError):
+        context = await creating
+        await context.close()
 
 
 def _router(

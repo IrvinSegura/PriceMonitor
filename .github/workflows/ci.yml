@@ -81,9 +81,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: docker compose config --quiet
+      - run: |
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.db-port.yaml config --quiet
         env:
           POSTGRES_PASSWORD: ci-only
+          PM_BROWSER_SERVICE_TOKEN: ci-only-browser-token
       # Without the browser to keep the build fast; the browser layer is plain pip + playwright.
       - run: docker build --build-arg WITH_BROWSER=false -t price-monitor:ci .
       - run: docker run --rm price-monitor:ci --version

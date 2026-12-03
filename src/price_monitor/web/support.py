@@ -274,7 +274,7 @@ def take_return(request: Request) -> str:
     return path
 
 
-def gate(request: Request, account: Account | None) -> Response | None:
+def not_ready_page(request: Request, account: Account | None) -> Response | None:
     """The page someone sees instead of the dashboard when they can't use it yet. It reads
     the database: `async` routes call it through `run_in_threadpool`."""
     stage = stage_of(settings_of(request), account)

@@ -47,16 +47,16 @@ logger = logging.getLogger(__name__)
 _MAX_ROWS = 500
 
 
-def _admin(request: Request) -> Response | accounts.Account:
+def _admin_or_page(request: Request) -> Response | accounts.Account:
     """The signed-in admin, or the page to show instead. It reads the database: the pages
     are plain `def` routes, run in a worker thread, and the `async` downloads call it through
     `run_in_threadpool`."""
     if not support.settings_of(request).telegram_enabled:
         raise HTTPException(404)  # one local user: there is nobody to manage
     account = support.current_account(request)
-    gate = support.gate(request, account)
-    if gate is not None:
-        return gate
+    not_ready = support.not_ready_page(request, account)
+    if not_ready is not None:
+        return not_ready
     if account is None or not account.is_admin:
         raise HTTPException(403, "Only admins can open this page.")
     return account
@@ -111,7 +111,7 @@ def _money(cents: int | None) -> str:
 
 @router.get("/users", response_class=HTMLResponse)
 def users_page(request: Request) -> Response:
-    account = _admin(request)
+    account = _admin_or_page(request)
     if isinstance(account, Response):
         return account
     with support.sessions_of(request)() as session:
@@ -144,7 +144,7 @@ def users_page(request: Request) -> Response:
 
 @router.get("/users/new", response_class=HTMLResponse)
 def new_user_page(request: Request) -> Response:
-    account = _admin(request)
+    account = _admin_or_page(request)
     if isinstance(account, Response):
         return account
     return _page(request, account, "users", template="user_new", form={"name": "", "email": ""})
@@ -181,7 +181,7 @@ def create_user(
 
 @router.get("/users/{user_id}", response_class=HTMLResponse)
 def user_page(request: Request, user_id: int) -> Response:
-    account = _admin(request)
+    account = _admin_or_page(request)
     if isinstance(account, Response):
         return account
     return _user_page(request, account, user_id)
@@ -291,7 +291,7 @@ def welcome_link(request: Request, user_id: int, csrf: Annotated[str, Form()] = 
 
 @router.get("/users/{user_id}/report.{kind}")
 async def user_download(request: Request, user_id: int, kind: str) -> Response:
-    account = await run_in_threadpool(_admin, request)
+    account = await run_in_threadpool(_admin_or_page, request)
     if isinstance(account, Response):
         return account
     settings = support.settings_of(request)
@@ -319,7 +319,7 @@ async def user_download(request: Request, user_id: int, kind: str) -> Response:
 
 @router.get("/subscriptions/report.{kind}")
 async def subscriptions_download(request: Request, kind: str) -> Response:
-    account = await run_in_threadpool(_admin, request)
+    account = await run_in_threadpool(_admin_or_page, request)
     if isinstance(account, Response):
         return account
     settings = support.settings_of(request)
@@ -499,7 +499,7 @@ def _problem(request: Request, exc: Exception) -> Response:
 
 @router.get("/products", response_class=HTMLResponse)
 def products_page(request: Request) -> Response:
-    account = _admin(request)
+    account = _admin_or_page(request)
     if isinstance(account, Response):
         return account
     with support.sessions_of(request)() as session:
@@ -532,7 +532,7 @@ def products_page(request: Request) -> Response:
 
 @router.get("/subscriptions", response_class=HTMLResponse)
 def subscriptions_page(request: Request) -> Response:
-    account = _admin(request)
+    account = _admin_or_page(request)
     if isinstance(account, Response):
         return account
     with support.sessions_of(request)() as session:
@@ -564,7 +564,7 @@ def subscriptions_page(request: Request) -> Response:
 
 @router.get("/alerts", response_class=HTMLResponse)
 def alerts_page(request: Request) -> Response:
-    account = _admin(request)
+    account = _admin_or_page(request)
     if isinstance(account, Response):
         return account
     with support.sessions_of(request)() as session:
@@ -603,7 +603,7 @@ def alerts_page(request: Request) -> Response:
 
 @router.get("/invites", response_class=HTMLResponse)
 def invites_page(request: Request) -> Response:
-    account = _admin(request)
+    account = _admin_or_page(request)
     if isinstance(account, Response):
         return account
     return _invites(request, account)
