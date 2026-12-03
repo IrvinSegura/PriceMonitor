@@ -1,4 +1,4 @@
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 # Headless Chromium for stores that build prices with JavaScript (~300 MB download, ~1 GB on disk).
 # Build with --build-arg WITH_BROWSER=false for a smaller image without it.
