@@ -1,4 +1,6 @@
+import asyncio
 import socket
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
@@ -228,3 +230,99 @@ async def test_unknown_host_is_not_retried() -> None:
         with pytest.raises(FetchError, match=r"Could not find the server store\.example"):
             await fetcher.fetch(PRODUCT_URL)
     assert calls == 1
+
+
+class _Trickle(httpx.AsyncByteStream):
+    """A page sent a byte at a time, each in time for the read timeout, forever."""
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        while True:
+            yield b"x"
+            await asyncio.sleep(0.001)
+
+
+async def test_a_page_sent_a_byte_at_a_time_is_given_up_in_time() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/p/2":
+            return httpx.Response(200, text="<html>ok</html>")
+        return httpx.Response(200, stream=_Trickle())
+
+    async with make_fetcher(handler, timeout_seconds=0.01, max_concurrency=1) as fetcher:
+        with pytest.raises(FetchError, match="took too long"):
+            await asyncio.wait_for(fetcher.fetch(PRODUCT_URL), 5)
+        # Its download slot, the only one, was given back.
+        assert (
+            await asyncio.wait_for(fetcher.fetch("https://store.example/p/2"), 5)
+            == "<html>ok</html>"
+        )
+
+
+async def test_requests_at_once_share_one_robots_txt_load() -> None:
+    robots_loads = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal robots_loads
+        if request.url.path == "/robots.txt":
+            robots_loads += 1
+            await asyncio.sleep(0.01)
+            return httpx.Response(404)
+        return httpx.Response(200, text="<html>ok</html>")
+
+    async with make_fetcher(handler) as fetcher:
+        pages = [f"https://store.example/p/{n}" for n in range(3)]
+        await asyncio.gather(*(fetcher.fetch(page) for page in pages))
+    assert robots_loads == 1
+
+
+async def test_a_robots_txt_sent_a_byte_at_a_time_allows_nothing() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_Trickle())
+
+    async with make_fetcher(handler, timeout_seconds=0.01) as fetcher:
+        with pytest.raises(FetchError, match=r"could not be read \(took too long\)"):
+            await asyncio.wait_for(fetcher.fetch(PRODUCT_URL), 5)
+
+
+async def test_a_store_with_many_requests_keeps_no_slot_from_another_store() -> None:
+    done: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, text="<html>ok</html>")
+
+    async def fetch(fetcher: PageFetcher, url: str) -> None:
+        await fetcher.fetch(url)
+        done.append(url)
+
+    fetcher = make_fetcher(
+        handler, max_concurrency=2, min_seconds_between_same_host=0.02, sleep=asyncio.sleep
+    )
+    async with fetcher:
+        busy_store = [fetch(fetcher, f"https://a.example/p/{n}") for n in range(8)]
+        other = fetch(fetcher, "https://b.example/p/1")
+        await asyncio.gather(*busy_store, other)
+
+    # The other store's page comes while the busy one still waits for its turns, which
+    # hold no download slot meanwhile.
+    assert done.index("https://b.example/p/1") <= 2
+
+
+async def test_closing_tells_who_waits_for_robots_txt_instead_of_cancelling_them() -> None:
+    hang = asyncio.Event()  # never set: robots.txt never comes
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        await hang.wait()
+        return httpx.Response(404)
+
+    fetcher = make_fetcher(handler)
+    waiting = asyncio.create_task(fetcher.fetch(PRODUCT_URL))
+    await asyncio.sleep(0.01)
+    await fetcher.aclose()
+
+    with pytest.raises(FetchError, match="shutting down"):
+        await waiting
+    with pytest.raises(FetchError, match="shutting down"):  # and nothing new starts
+        await fetcher.fetch("https://other.example/p/1")
