@@ -2,9 +2,11 @@
 
 from decimal import Decimal
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from price_monitor.core.insights import InsightRules
@@ -20,9 +22,31 @@ GOOGLE = "google"
 FACEBOOK = "facebook"
 PROVIDER_LABELS = {GOOGLE: "Google", FACEBOOK: "Facebook"}
 
+# PM_BROWSER_SERVICE_URL for the browser service's Unix socket: unix:///path/to/socket.
+UNIX_SOCKET_SCHEME = "unix://"
+MIN_BROWSER_SERVICE_TOKEN_CHARS = 16
+# A whole render takes up to this many PM_BROWSER_TIMEOUT_SECONDS: the page, then its price.
+# A render waits as long again for its turn and a page, and the service's clients wait for
+# both: change it here only, so neither gives up before the other.
+BROWSER_TIMEOUTS_PER_RENDER = 2
+# Addresses only this computer reaches: the browser service may use plain HTTP and no token
+# on them.
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+def socket_path_of(url: str) -> str | None:
+    """The socket path of a unix:// browser service URL, or None for an http(s):// one."""
+    return url.removeprefix(UNIX_SOCKET_SCHEME) if url.startswith(UNIX_SOCKET_SCHEME) else None
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="PM_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="PM_",
+        env_file=".env",
+        extra="ignore",
+        # A settings error must not print the values: they hold passwords and tokens.
+        hide_input_in_errors=True,
+    )
 
     database_url: str = "sqlite:///price_monitor.db"
     # Upgrade the schema on start-up. Turn off when several processes share the database
@@ -130,9 +154,18 @@ class Settings(BaseSettings):
     # blocks the namespaces it needs, so compose.yaml uses deploy/chrome-seccomp.json.
     browser_sandbox: bool = True
     # Render in the browser service (`price-monitor browser-service`) at this address instead
-    # of starting Chromium in this process. Docker Compose runs it in a container of its own,
-    # without the database or any secret.
+    # of starting Chromium in this process: https://host:port (http:// only on this computer),
+    # or unix:///path/to/socket for its Unix socket. Docker Compose runs it in a container of
+    # its own, without the database or any secret, and reaches it through a socket in a
+    # shared volume.
     browser_service_url: str | None = None
+    # Shared by the browser service and its clients: the service renders only for requests
+    # that carry it. Required when the service listens on a Unix socket or on a network
+    # address other than this computer's.
+    browser_service_token: SecretStr | None = None
+    # The CA that signed the browser service's own certificate (browser-service
+    # --ssl-certfile), when no public CA did. Only the connection to the service trusts it.
+    browser_service_ca_file: str | None = None
 
     @property
     def telegram_enabled(self) -> bool:
@@ -154,6 +187,43 @@ class Settings(BaseSettings):
             for name, (client_id, secret) in clients.items()
             if client_id and secret
         }
+
+    @field_validator("browser_service_token", mode="before")
+    @classmethod
+    def _browser_service_token_is_long(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        value = value.strip()
+        # `PM_BROWSER_SERVICE_TOKEN=` in .env means no token, not an empty one.
+        if not value:
+            return None
+        # /render has no limit on attempts: a short token could be guessed.
+        if len(value) < MIN_BROWSER_SERVICE_TOKEN_CHARS:
+            raise ValueError(
+                f"PM_BROWSER_SERVICE_TOKEN must be at least {MIN_BROWSER_SERVICE_TOKEN_CHARS} "
+                "characters"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _browser_service_url_is_known(self) -> "Settings":
+        url = self.browser_service_url
+        # A socket path is absolute: unix:///run/browser/browser.sock.
+        if url and not url.startswith(("http://", "https://", f"{UNIX_SOCKET_SCHEME}/")):
+            raise ValueError("PM_BROWSER_SERVICE_URL must start with http://, https:// or unix:///")
+        # The token would cross the network in clear.
+        if url and url.startswith("http://") and urlsplit(url).hostname not in LOOPBACK_HOSTS:
+            raise ValueError(
+                "PM_BROWSER_SERVICE_URL: use https:// (browser-service --ssl-certfile) or "
+                "unix:// for a browser service on another computer; http:// is for 127.0.0.1"
+            )
+        # Said now, not as a crash at the first render. Only where it is used: Docker Compose
+        # points its containers to a unix:// socket whatever .env names.
+        ca_file = self.browser_service_ca_file
+        uses_ca = self.browser_fallback and url and url.startswith("https://")
+        if ca_file and uses_ca and not Path(ca_file).is_file():
+            raise ValueError("PM_BROWSER_SERVICE_CA_FILE: no such file")
+        return self
 
     @model_validator(mode="after")
     def _history_fits_the_window(self) -> "Settings":
