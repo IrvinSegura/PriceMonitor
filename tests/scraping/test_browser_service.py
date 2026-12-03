@@ -103,10 +103,12 @@ class _BrowserPage:
 
     def __init__(self) -> None:
         self.release = asyncio.Event()
+        self.started = asyncio.Event()  # a render holds the page
         self.urls: list[str] = []
 
     async def render(self, url: str, **_options) -> str:
         self.urls.append(url)
+        self.started.set()
         await self.release.wait()
         return "<html>rendered</html>"
 
@@ -135,7 +137,7 @@ async def test_a_busy_service_says_so_instead_of_queueing_forever() -> None:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url=LOCAL) as client:
         first = asyncio.create_task(client.post("/render", json={"url": PRODUCT_URL}))
-        await asyncio.sleep(0.01)  # it holds the only page
+        await asyncio.wait_for(browser.started.wait(), 1)  # it holds the only page
         busy = await client.post("/render", json={"url": PRODUCT_URL})
         browser.release.set()
         assert (await first).status_code == 200
@@ -196,17 +198,19 @@ async def test_a_render_turned_away_leaves_the_page_free() -> None:
     fetcher = _service_fetcher(
         browser, respect_robots_txt=True, transport=httpx.MockTransport(robots)
     )
+    # Room to download robots.txt: a slow CI runner takes more than a few milliseconds.
     with pytest.raises(FetchError, match=r"robots\.txt"):
-        await fetcher.render("https://store.example/blocked/1", queue_seconds=0.01)
-    holding = asyncio.create_task(fetcher.render(PRODUCT_URL, queue_seconds=0.01))
-    await asyncio.sleep(0.01)
+        await fetcher.render("https://store.example/blocked/1", queue_seconds=1)
+    holding = asyncio.create_task(fetcher.render(PRODUCT_URL, queue_seconds=1))
+    await asyncio.wait_for(browser.started.wait(), 1)  # it holds the only page
+    # Same store, so robots.txt is already known: only the page is waited for.
     with pytest.raises(BrowserBusyError):
-        await fetcher.render("https://other.example/p/2", queue_seconds=0.01)
+        await fetcher.render("https://store.example/p/2", queue_seconds=0.01)
     browser.release.set()
     await holding
 
     # Neither the refused nor the timed-out render kept the only page.
-    assert await fetcher.render("https://other.example/p/3", queue_seconds=0.01)
+    assert await fetcher.render("https://other.example/p/3", queue_seconds=1)
     assert browser.urls == [PRODUCT_URL, "https://other.example/p/3"]
 
 
@@ -246,7 +250,7 @@ async def test_renders_of_one_store_stay_spaced_however_long_they_wait_for_a_pag
     )
     # Another store holds the only page while two renders of this store queue up.
     busy = asyncio.create_task(fetcher.render("https://other.example/p/9"))
-    await asyncio.sleep(0)
+    await asyncio.wait_for(browser.started.wait(), 1)  # it holds the only page
     first = asyncio.create_task(fetcher.render(PRODUCT_URL))
     second = asyncio.create_task(fetcher.render("https://store.example/p/2"))
     await asyncio.sleep(0.01)
@@ -265,7 +269,7 @@ async def test_a_render_waiting_for_a_page_holds_up_no_download_of_its_store() -
     fetcher = _service_fetcher(browser, transport=httpx.MockTransport(store))
     # Another store holds the only page; a render of this store waits for it.
     busy = asyncio.create_task(fetcher.render("https://other.example/p/9"))
-    await asyncio.sleep(0)
+    await asyncio.wait_for(browser.started.wait(), 1)  # it holds the only page
     waiting = asyncio.create_task(fetcher.render(PRODUCT_URL))
     await asyncio.sleep(0.01)
 
@@ -279,7 +283,7 @@ async def test_a_fetcher_can_have_a_render_wait_of_its_own() -> None:
     browser = _BrowserPage()
     fetcher = _service_fetcher(browser, render_wait_seconds=0.01)
     holding = asyncio.create_task(fetcher.render(PRODUCT_URL))
-    await asyncio.sleep(0.01)
+    await asyncio.wait_for(browser.started.wait(), 1)  # it holds the only page
     # As the dashboard's renders do: told busy instead of waiting as long as it takes.
     with pytest.raises(BrowserBusyError):
         await fetcher.render("https://other.example/p/2")
@@ -631,17 +635,20 @@ async def test_a_render_waiting_for_its_store_holds_none_of_the_monitors_pages()
 
 async def test_a_render_with_the_service_is_answered_busy_in_time_too() -> None:
     release = asyncio.Event()
+    started = asyncio.Event()
 
     class Slow(FakeRemote):
         async def render(self, url: str, *, wait_for: str | None = None) -> str:
+            started.set()
             await release.wait()
             return await super().render(url, wait_for=wait_for)
 
     async with _fetcher(Slow(), max_browser_pages=1) as fetcher:
         holding = asyncio.create_task(fetcher.render(PRODUCT_URL))
-        await asyncio.sleep(0.01)  # it holds the only page
+        await asyncio.wait_for(started.wait(), 1)  # it holds the only page
+        # Same store, so robots.txt is already known: only the page is waited for.
         with pytest.raises(BrowserBusyError):
-            await fetcher.render("https://other.example/p/2", queue_seconds=0.01)
+            await fetcher.render("https://store.example/p/2", queue_seconds=0.01)
         release.set()
         await holding
 
